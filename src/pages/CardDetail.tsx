@@ -1,0 +1,157 @@
+import { useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
+import { CreditCardView } from '../components/CreditCardView'
+import { IconBack, IconEdit, IconPlus } from '../components/Icons'
+import { Sheet } from '../components/Sheet'
+import { ErrorState, Loading } from '../components/States'
+import { useToast } from '../components/Toast'
+import { api, errorMessage } from '../lib/api'
+import { money, shortDate, todayISO } from '../lib/format'
+import { useCard, useCategoryMap, useRefreshMoney } from '../lib/queries'
+
+export default function CardDetail() {
+  const { id = '' } = useParams()
+  const q = useCard(id)
+  const navigate = useNavigate()
+  const refresh = useRefreshMoney()
+  const toast = useToast()
+  const cats = useCategoryMap()
+  const [showPaid, setShowPaid] = useState(false)
+  const [adding, setAdding] = useState(false)
+
+  if (q.isLoading) return <Loading />
+  if (q.isError) return <main className="screen"><ErrorState error={q.error} retry={q.refetch} /></main>
+  const { card, transactions, installments } = q.data!
+  const pct = Math.round(card.usageRatio * 100)
+  const unpaid = transactions.filter((t) => !t.isPaid)
+  const shown = showPaid ? transactions : unpaid
+  const active = installments.filter((i) => i.paidInstallments < i.totalInstallments)
+
+  const act = async (path: string, msg: string) => {
+    try {
+      await api.post(path)
+      await refresh()
+      toast(msg)
+    } catch (e) {
+      toast(errorMessage(e))
+    }
+  }
+
+  return (
+    <main className="screen">
+      <div className="topbar">
+        <button className="icon-btn" aria-label="Atrás" onClick={() => navigate('/tarjetas')}><IconBack /></button>
+        <h1 className="title-sm" style={{ flex: 1 }}>{card.name}</h1>
+        <Link to={`/tarjetas/${card._id}/editar`} className="btn sm" style={{ color: 'var(--accent)' }}><IconEdit size={16} />Editar</Link>
+      </div>
+
+      <CreditCardView network={card.network} name={card.name} amount={money(card.availableGTQ)} sub={`Disponible de ${money(card.limitGTQ, 'GTQ', { decimals: false })}`} />
+
+      <div className="card stack">
+        <div className="row-between" style={{ fontSize: 13 }}>
+          <span style={{ fontWeight: 700 }}>Usado {money(card.totalDebtGTQ)} <span className={pct >= 50 ? 'warn' : 'good'}>· {pct}%</span></span>
+          {card.availableUSD !== null && <span className="muted num">≈ ${card.availableUSD.toFixed(2)}</span>}
+        </div>
+        <div className="bar" aria-hidden="true"><span style={{ width: `${Math.min(100, pct)}%`, background: pct >= 90 ? 'var(--warn-strong)' : pct >= 50 ? '#E8590C' : 'var(--accent)' }} /></div>
+        <div className="grid3" style={{ fontSize: 12 }}>
+          <span className="muted">Corte<br /><strong style={{ color: 'var(--ink)', fontSize: 14 }}>día {card.cutoffDay}</strong></span>
+          <span className="muted">Pagás<br /><strong style={{ color: 'var(--ink)', fontSize: 14 }}>{shortDate(card.nextPaymentDate)}</strong></span>
+          <span className="muted">Para cuotas<br /><strong className="num" style={{ color: 'var(--ink)', fontSize: 14 }}>{money(card.availableInstallmentsGTQ, 'GTQ', { decimals: false })}</strong></span>
+        </div>
+      </div>
+
+      <div className="row-between">
+        <h2 className="section-title">Cuotas</h2>
+        <button className="btn sm" onClick={() => setAdding(true)} style={{ color: 'var(--accent)' }}><IconPlus size={14} stroke={3} />Nueva</button>
+      </div>
+      <div className="card tight">
+        {active.length === 0 && <p className="empty">Sin cuotas activas.</p>}
+        {active.map((i) => {
+          const progress = Math.round((i.paidInstallments / i.totalInstallments) * 100)
+          return (
+            <div key={i._id} className="list-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
+              <div className="row-between">
+                <span className="row-main">
+                  <span>{i.description}</span>
+                  <span className="row-sub">{i.paidInstallments}/{i.totalInstallments} pagadas · {money(i.amountPerInstallment, i.currency)} al mes{i.pendingInstallments > 0 ? ` · ${i.pendingInstallments} pendiente${i.pendingInstallments > 1 ? 's' : ''}` : ''}</span>
+                </span>
+                <button className="btn sm primary" onClick={() => act(`/credit-cards/installments/${i._id}/pay`, 'Cuota pagada.')}>Pagar</button>
+              </div>
+              <div className="bar" aria-label={`${progress}% pagado`}><span style={{ width: `${progress}%`, background: 'var(--accent)' }} /></div>
+              <span className="row-sub">Faltan {money(i.remainingAmount, i.currency)}</span>
+            </div>
+          )
+        })}
+      </div>
+
+      <div className="row-between">
+        <h2 className="section-title">Consumos</h2>
+        <button className="btn ghost" onClick={() => setShowPaid(!showPaid)}>{showPaid ? 'Solo pendientes' : 'Ver pagados'}</button>
+      </div>
+      <div className="card tight">
+        {shown.length === 0 && <p className="empty">{showPaid ? 'Sin consumos.' : 'Nada pendiente en esta tarjeta.'}</p>}
+        {shown.map((t) => {
+          const c = cats(t.category)
+          return (
+            <div key={t._id} className="list-row">
+              <span className="emoji" style={{ background: 'var(--surface-2)' }} aria-hidden="true">{c.icon}</span>
+              <span className="row-main">
+                <span>{t.merchant || t.description}</span>
+                <span className="row-sub">{shortDate(t.date)} · {money(t.amount, t.currency)}{t.isPaid ? ' · pagado' : ''}</span>
+              </span>
+              {!t.isPaid && t.type !== 'income' && (
+                <button className="btn sm" onClick={() => act(`/credit-cards/transactions/${t._id}/pay`, 'Consumo marcado como pagado.')} style={{ color: 'var(--accent)', background: 'var(--accent-soft)' }}>Pagado</button>
+              )}
+            </div>
+          )
+        })}
+      </div>
+
+      {adding && <InstallmentSheet cardId={card._id} onClose={() => setAdding(false)} />}
+    </main>
+  )
+}
+
+function InstallmentSheet({ cardId, onClose }: { cardId: string; onClose: () => void }) {
+  const refresh = useRefreshMoney()
+  const toast = useToast()
+  const [f, setF] = useState({ description: '', totalAmount: '', totalInstallments: '', currency: 'GTQ', startDate: todayISO() })
+  const [error, setError] = useState<string | null>(null)
+  const per = Number(f.totalAmount) && Number(f.totalInstallments) ? Number(f.totalAmount) / Number(f.totalInstallments) : 0
+
+  const save = async () => {
+    setError(null)
+    try {
+      await api.post(`/credit-cards/${cardId}/installments`, {
+        description: f.description.trim(), totalAmount: Number(f.totalAmount), totalInstallments: Number(f.totalInstallments),
+        currency: f.currency, startDate: f.startDate,
+      })
+      await refresh()
+      toast('Cuotas agregadas.')
+      onClose()
+    } catch (e) {
+      setError(errorMessage(e))
+    }
+  }
+
+  return (
+    <Sheet title="Nueva compra en cuotas" onClose={onClose}>
+      <h2 className="title-sm">Nueva compra en cuotas</h2>
+      <div className="field"><label htmlFor="i-desc">¿Qué compraste?</label><input id="i-desc" className="input" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} placeholder="Celular" /></div>
+      <div className="grid2">
+        <div className="field"><label htmlFor="i-total">Total</label><input id="i-total" className="input num" inputMode="decimal" value={f.totalAmount} onChange={(e) => setF({ ...f, totalAmount: e.target.value })} /></div>
+        <div className="field"><label htmlFor="i-n">Cuotas</label><input id="i-n" className="input num" inputMode="numeric" value={f.totalInstallments} onChange={(e) => setF({ ...f, totalInstallments: e.target.value })} placeholder="12" /></div>
+      </div>
+      <div className="grid2">
+        <div className="field">
+          <label htmlFor="i-cur">Moneda</label>
+          <select id="i-cur" className="input" value={f.currency} onChange={(e) => setF({ ...f, currency: e.target.value })}><option value="GTQ">Quetzales</option><option value="USD">Dólares</option></select>
+        </div>
+        <div className="field"><label htmlFor="i-start">Desde</label><input id="i-start" className="input" type="date" value={f.startDate} onChange={(e) => setF({ ...f, startDate: e.target.value })} /></div>
+      </div>
+      {per > 0 && <p className="muted">Serían {money(per, f.currency as 'GTQ' | 'USD')} al mes.</p>}
+      {error && <p className="error-text" role="alert">{error}</p>}
+      <button className="btn primary big" onClick={save}>Guardar</button>
+    </Sheet>
+  )
+}
