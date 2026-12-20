@@ -5,25 +5,66 @@ import { useCards, useCategories, useCategoryMap, useRefreshMoney } from '../lib
 import type { CreditCard, Movement, PaymentMethod } from '../lib/types'
 import { MiniCard } from './CreditCardView'
 import { Sheet } from './Sheet'
+import { SwipeAction } from './Swipe'
 import { useToast } from './Toast'
 
 const tint = (color: string) => `color-mix(in srgb, ${color} 18%, var(--surface))`
 
+/** Gasto con tarjeta que todavía se debe: se puede marcar pagado (baja la deuda de la tarjeta). */
+export const owedOnCard = (m: Movement) => m.type === 'expense' && (m.paymentMethod || 'credit_card') === 'credit_card' && Boolean(m.card) && !m.isPaid
+
+/** Marcar pagado / no pagado un gasto con tarjeta, como en la app vieja. */
+export function useCardPayment() {
+  const refresh = useRefreshMoney()
+  const toast = useToast()
+  return {
+    pay: async (m: Movement, cardName?: string, ask = true) => {
+      const what = m.merchant || m.description
+      if (ask && !window.confirm(`¿Marcar "${what}" como pagado?${cardName ? ` Se descuenta de lo que debés en ${cardName}.` : ''}`)) return false
+      try {
+        await api.post(`/credit-cards/transactions/${m._id}/pay`)
+        await refresh()
+        toast(`${what} pagado.`)
+        return true
+      } catch (e) {
+        toast(errorMessage(e))
+        return false
+      }
+    },
+    unpay: async (m: Movement) => {
+      try {
+        await api.patch(`/movements/${m._id}`, { isPaid: false })
+        await refresh()
+        toast('Vuelve a contar en la tarjeta.')
+        return true
+      } catch (e) {
+        toast(errorMessage(e))
+        return false
+      }
+    },
+  }
+}
+
 export function MovementRow({ m, cards, onOpen }: { m: Movement; cards?: CreditCard[]; onOpen: () => void }) {
   const cat = useCategoryMap()(m.category)
+  const { pay } = useCardPayment()
   const card = m.card ? cards?.find((c) => c._id === m.card) : null
-  const method = card ? card.name : METHOD_LABEL[m.paymentMethod || 'credit_card']
+  const method = card ? `${card.name}${m.type === 'expense' ? (m.isPaid ? ' · pagado' : ' · pendiente') : ''}` : METHOD_LABEL[m.paymentMethod || 'credit_card']
   const meta = [m.status === 'review' ? 'Por revisar' : cat.name, method, m.source ? SOURCE_LABEL[m.source] : null].filter(Boolean).join(' · ')
   const income = m.type === 'income'
   return (
-    <button className="list-row" onClick={onOpen}>
-      <span className="emoji" style={{ background: tint(cat.color) }} aria-hidden="true">{cat.icon}</span>
-      <span className="row-main">
-        <span>{m.merchant || m.description}</span>
-        <span className="row-sub" style={m.status === 'review' ? { color: 'var(--warn)', fontWeight: 700 } : undefined}>{meta}</span>
-      </span>
-      <span className={`amount${income ? ' good' : ''}`}>{money(income ? m.amount : -m.amount, m.currency, { sign: income })}</span>
-    </button>
+    <SwipeAction label="Pagado" onAction={owedOnCard(m) ? () => void pay(m, card?.name) : undefined}>
+      <button className="list-row" onClick={onOpen}>
+        <span className="emoji" style={{ background: tint(cat.color) }} aria-hidden="true">{cat.icon}</span>
+        <span className="row-main">
+          <span>{m.merchant || m.description}</span>
+          <span className="row-sub" style={m.status === 'review' ? { color: 'var(--warn)', fontWeight: 700 } : undefined}>{meta}</span>
+        </span>
+        <span className={`amount${income ? ' good' : ''}`} style={card && m.isPaid && !income ? { color: 'var(--muted)' } : undefined}>
+          {money(income ? m.amount : -m.amount, m.currency, { sign: income })}
+        </span>
+      </button>
+    </SwipeAction>
   )
 }
 
@@ -42,6 +83,8 @@ export function MovementSheet({ movement, onClose }: { movement: Movement; onClo
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const review = movement.status === 'review'
+  const { pay, unpay } = useCardPayment()
+  const cardName = cards.find((c) => c._id === movement.card)?.name
   const shown = categories.filter((c) => c.type === movement.type || c.key === category || c.key === 'otros')
 
   const body = () => {
@@ -96,19 +139,17 @@ export function MovementSheet({ movement, onClose }: { movement: Movement; onClo
       </div>
       {review && <p className="muted" style={{ fontSize: 14 }}>Llegó solo y no estaba seguro. Corregí lo que haga falta y confirmalo: la próxima vez lo hago así.</p>}
 
-      <div className="grid2">
-        <div className="field">
-          <label htmlFor="m-amount">Monto ({movement.currency === 'USD' ? '$' : 'Q'})</label>
-          <input id="m-amount" className="input num" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
-        </div>
-        <div className="field">
-          <label htmlFor="m-date">Fecha</label>
-          <input id="m-date" className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-        </div>
+      <div className="field">
+        <label htmlFor="m-amount">Monto ({movement.currency === 'USD' ? '$' : 'Q'})</label>
+        <input id="m-amount" className="input num" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
       </div>
       <div className="field">
         <label htmlFor="m-desc">Descripción</label>
         <input id="m-desc" className="input" value={description} onChange={(e) => setDescription(e.target.value)} />
+      </div>
+      <div className="field">
+        <label htmlFor="m-date">Fecha</label>
+        <input id="m-date" className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
       </div>
 
       <span className="label">Categoría</span>
@@ -125,6 +166,16 @@ export function MovementSheet({ movement, onClose }: { movement: Movement; onClo
 
       {error && <p className="error-text" role="alert">{error}</p>}
       <button className="btn primary big" onClick={save} disabled={busy}>{review ? 'Confirmar' : 'Guardar'}</button>
+      {!review && owedOnCard(movement) && (
+        <button className="btn big" onClick={async () => { if (await pay(movement, cardName)) onClose() }} disabled={busy} style={{ color: 'var(--good)', background: 'var(--good-soft)' }}>
+          Marcar pagado{cardName ? ` en ${cardName}` : ''}
+        </button>
+      )}
+      {!review && movement.type === 'expense' && movement.card && movement.isPaid && (
+        <button className="btn big" onClick={async () => { if (await unpay(movement)) onClose() }} disabled={busy} style={{ background: 'var(--surface-2)' }}>
+          Marcar como no pagado
+        </button>
+      )}
       <button className="btn danger big" onClick={remove} disabled={busy}>Borrar</button>
     </Sheet>
   )

@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router'
 import { CreditCardView } from '../components/CreditCardView'
 import { IconBack, IconEdit, IconPlus } from '../components/Icons'
 import { Sheet } from '../components/Sheet'
+import { SwipeAction } from '../components/Swipe'
 import { ErrorState, Loading } from '../components/States'
 import { useToast } from '../components/Toast'
 import { api, errorMessage } from '../lib/api'
@@ -92,17 +93,20 @@ export default function CardDetail() {
         {shown.length === 0 && <p className="empty">{showPaid ? 'Sin consumos.' : 'Nada pendiente en esta tarjeta.'}</p>}
         {shown.map((t) => {
           const c = cats(t.category)
+          const payable = !t.isPaid && t.type !== 'income'
           return (
-            <div key={t._id} className="list-row">
-              <span className="emoji" style={{ background: 'var(--surface-2)' }} aria-hidden="true">{c.icon}</span>
-              <span className="row-main">
-                <span>{t.merchant || t.description}</span>
-                <span className="row-sub">{shortDate(t.date)} · {money(t.amount, t.currency)}{t.isPaid ? ' · pagado' : ''}</span>
-              </span>
-              {!t.isPaid && t.type !== 'income' && (
-                <button className="btn sm" onClick={() => act(`/credit-cards/transactions/${t._id}/pay`, 'Consumo marcado como pagado.')} style={{ color: 'var(--accent)', background: 'var(--accent-soft)' }}>Pagado</button>
-              )}
-            </div>
+            <SwipeAction key={t._id} label="Pagado" onAction={payable ? () => window.confirm(`¿Marcar "${t.merchant || t.description}" como pagado?`) && act(`/credit-cards/transactions/${t._id}/pay`, 'Consumo marcado como pagado.') : undefined}>
+              <div className="list-row">
+                <span className="emoji" style={{ background: 'var(--surface-2)' }} aria-hidden="true">{c.icon}</span>
+                <span className="row-main">
+                  <span>{t.merchant || t.description}</span>
+                  <span className="row-sub">{shortDate(t.date)} · {money(t.amount, t.currency)}{t.isPaid ? ' · pagado' : ''}</span>
+                </span>
+                {payable && (
+                  <button className="btn sm" onClick={() => act(`/credit-cards/transactions/${t._id}/pay`, 'Consumo marcado como pagado.')} style={{ color: 'var(--accent)', background: 'var(--accent-soft)' }}>Pagado</button>
+                )}
+              </div>
+            </SwipeAction>
           )
         })}
       </div>
