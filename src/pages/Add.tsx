@@ -125,14 +125,14 @@ export default function Add() {
           <button aria-pressed={type === 'income'} onClick={() => { setType('income'); setCategory('ingreso_extra') }}>Ingreso</button>
         </div>
         <label htmlFor="amount" className="muted" style={{ fontSize: 13, marginTop: 6 }}>Monto</label>
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 4 }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'center', gap: 4, maxWidth: '100%' }}>
           <button onClick={() => setCurrency(currency === 'GTQ' ? 'USD' : 'GTQ')} aria-label={`Moneda: ${currency === 'GTQ' ? 'quetzales' : 'dólares'}. Tocá para cambiar`} style={{ border: 0, background: 'none', fontSize: 40, fontWeight: 800, color: 'var(--muted)', padding: 0 }}>
             {currency === 'USD' ? '$' : 'Q'}
           </button>
           <input id="amount" className="num" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)}
-            style={{ border: 0, background: 'transparent', fontSize: 48, fontWeight: 800, letterSpacing: -2, width: '6ch', textAlign: 'left', outline: 'none' }} />
+            style={{ border: 0, background: 'transparent', fontSize: 48, fontWeight: 800, letterSpacing: -2, width: `${Math.min(9, Math.max(4, amount.length + 0.5))}ch`, minWidth: 0, textAlign: 'left', outline: 'none', padding: 0 }} />
         </div>
-        <div className="grid2" style={{ width: '100%', marginTop: 6 }}>
+        <div className="stack" style={{ width: '100%', marginTop: 6, gap: 12 }}>
           <div className="field">
             <label htmlFor="desc">Descripción</label>
             <input id="desc" className="input" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Almuerzo" style={{ background: 'var(--surface-2)' }} />
