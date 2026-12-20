@@ -26,5 +26,5 @@ Entrá con `demo@finanzas.test` / `demo-1234` (solo existe en esa base temporal)
 - `src/lib/` — cliente de la API, consultas (TanStack Query), formato de dinero y fechas, Face ID.
 - `src/sw.ts` — service worker: cache de la app y notificaciones push.
 - `src/styles.css` — tema (claro/oscuro) con variables CSS.
-- `vercel.json` — en producción `/api/*` se reenvía al back (mismo dominio para la cookie en Safari). Cambiá `API-DE-VERCEL` por el dominio real del back.
+- `vercel.json` — en producción `/api/*` se reenvía al back (mismo dominio para la cookie en Safari). El back está en `finanzas-api-blond.vercel.app`.
 - `scripts/make-icons.mjs` — regenera los íconos de la PWA.
