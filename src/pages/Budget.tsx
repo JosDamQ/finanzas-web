@@ -1,32 +1,34 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { IconBack, IconCheck, IconChevron, IconEdit } from '../components/Icons'
-import { PaymentPicker } from '../components/Movement'
+import { IconBack, IconChevron, IconEdit, IconShare } from '../components/Icons'
+import { BudgetItemRow } from '../components/BudgetItem'
 import { Sheet } from '../components/Sheet'
 import { ErrorState, Loading } from '../components/States'
 import { useToast } from '../components/Toast'
 import { api, errorMessage } from '../lib/api'
-import { budgetPayload } from '../lib/budget'
+import { budgetPayload, currentSectionIndex, sectionMath, useTogglePaid } from '../lib/budget'
 import { MONTHS, localParts, money } from '../lib/format'
-import { useBudget, useBudgets, useCards, useCategoryMap, useRefreshMoney, useSummary } from '../lib/queries'
-import type { Budget as BudgetT, PaymentMethod, SummaryLine, SummarySection } from '../lib/types'
+import { useBudgets, useRefreshMoney } from '../lib/queries'
+import { buildBudgetImage, shareFile } from '../lib/shareBudget'
+import type { Budget as BudgetT } from '../lib/types'
 
 export default function Budget() {
   const today = localParts()
   const [ym, setYm] = useState({ y: today.y, m: today.m })
   const budgets = useBudgets()
   const current = budgets.data?.find((b) => b.year === ym.y && b.month === ym.m)
-  const summary = useSummary(current?._id)
-  const budget = useBudget(current?._id)
   const [picked, setPicked] = useState<{ id?: string; tab: number } | null>(null)
   const isThisMonth = ym.y === today.y && ym.m === today.m
-  const tab = picked && picked.id === current?._id ? picked.tab : current?.type === 'bi-weekly' && isThisMonth && today.d > 15 ? 1 : 0
+  const tab = current
+    ? picked && picked.id === current._id ? picked.tab : isThisMonth ? currentSectionIndex(current, today.d) : 0
+    : 0
   const setTab = (t: number) => setPicked({ id: current?._id, tab: t })
-  const [paying, setPaying] = useState<{ line: SummaryLine; section: SummarySection } | null>(null)
   const [editingMoney, setEditingMoney] = useState<number | null>(null)
-  const cats = useCategoryMap()
+  const [sharing, setSharing] = useState(false)
+  const [image, setImage] = useState<{ file: File; url: string } | null>(null)
   const refresh = useRefreshMoney()
   const toast = useToast()
+  const togglePaid = useTogglePaid(toast)
   const navigate = useNavigate()
 
   const move = (delta: number) => {
@@ -46,21 +48,29 @@ export default function Budget() {
     }
   }
 
-  const unpay = async (line: SummaryLine) => {
+  const share = async () => {
     if (!current) return
-    if (!window.confirm(`¿Desmarcar "${line.name}"? Se borra el gasto que se registró al pagarlo.`)) return
+    setSharing(true)
+    let file: File | null = null
     try {
-      await api.post(`/budgets/${current._id}/expenses/${line._id}/unpay`)
-      await refresh()
+      file = await buildBudgetImage(current)
+      await shareFile(file)
     } catch (e) {
-      toast(errorMessage(e))
+      const name = (e as Error)?.name
+      // Safari a veces pide otro toque para compartir: mostramos la imagen con su botón.
+      if (name === 'NotAllowedError' && file) setImage({ file, url: URL.createObjectURL(file) })
+      else if (name !== 'AbortError') toast(errorMessage(e))
+    } finally {
+      setSharing(false)
     }
   }
+  const closeImage = () => {
+    if (image) URL.revokeObjectURL(image.url)
+    setImage(null)
+  }
 
-  const s = summary.data
-  const section = s?.sections[Math.min(tab, (s?.sections.length || 1) - 1)]
-  const base = section ? Math.max(section.income, 1) : 1
-  const w = (v: number) => `${Math.max(0, Math.min(100, (v / base) * 100))}%`
+  const section = current?.sections[Math.min(tab, current.sections.length - 1)]
+  const math = section ? sectionMath(section) : null
 
   return (
     <main className="screen">
@@ -72,9 +82,8 @@ export default function Budget() {
         <button className="icon-btn" aria-label="Mes siguiente" onClick={() => move(1)}><IconChevron /></button>
       </div>
 
-      {(budgets.isLoading || (current && summary.isLoading)) && <Loading />}
+      {budgets.isLoading && <Loading />}
       {budgets.isError && <ErrorState error={budgets.error} retry={budgets.refetch} />}
-      {summary.isError && <ErrorState error={summary.error} retry={summary.refetch} />}
 
       {budgets.data && !current && (
         <div className="card empty">
@@ -84,167 +93,73 @@ export default function Budget() {
         </div>
       )}
 
-      {s && section && (
+      {current && section && math && (
         <>
-          {s.sections.length > 1 && (
+          {current.sections.length > 1 && (
             <div className="seg" role="group" aria-label="Quincena">
-              {s.sections.map((sec, i) => (
-                <button key={sec._id} aria-pressed={tab === i} onClick={() => setTab(i)}>{s.type === 'bi-weekly' ? (i === 0 ? '1 – 15' : `16 – fin`) : sec.title}</button>
+              {current.sections.map((sec, i) => (
+                <button key={sec._id || i} aria-pressed={tab === i} onClick={() => setTab(i)}>
+                  {current.type === 'bi-weekly' ? (i === 0 ? '1 – 15' : '16 – fin') : sec.title}
+                </button>
               ))}
             </div>
           )}
+
+          <section className="card stack" aria-label={`Resumen de ${section.title}`}>
+            <div className="row-between" style={{ alignItems: 'baseline' }}>
+              <span className="muted" style={{ fontSize: 13, fontWeight: 700 }}>Pisto para gastar</span>
+              <span className={`num ${math.toSpend >= 0 ? 'accent' : 'warn'}`} style={{ fontSize: 28, fontWeight: 800 }}>{money(math.toSpend)}</span>
+            </div>
+            <div className="sum-lines">
+              <button onClick={() => setEditingMoney(tab)} aria-label={`Te entra ${money(math.income)}. Tocá para cambiarlo`}>
+                <span>Te entra <IconEdit size={13} /></span><span className="num good">{money(math.income)}</span>
+              </button>
+              <div><span>Gastos del presupuesto</span><span className="num warn">− {money(math.planned)}</span></div>
+              <div className="sub"><span>Te queda</span><span className="num">{money(math.remaining)}</span></div>
+              <button onClick={() => setEditingMoney(tab)} aria-label={`Ahorro ${money(math.savings)}. Tocá para cambiarlo`}>
+                <span>Ahorro <IconEdit size={13} /></span><span className="num">− {money(math.savings)}</span>
+              </button>
+            </div>
+          </section>
+
+          <section className="card tight" aria-labelledby="items-title">
+            <div className="row-between" style={{ padding: '12px 0 8px' }}>
+              <h2 id="items-title" style={{ fontSize: 15, fontWeight: 800 }}>Gastos del presupuesto</h2>
+              <span className="muted" style={{ fontSize: 12, fontWeight: 700 }}>
+                {math.paidCount} de {section.expenses.length} pagados
+              </span>
+            </div>
+            {section.expenses.length === 0 && <p className="empty">Este presupuesto no tiene gastos todavía.</p>}
+            {section.expenses.map((e, i) => (
+              <BudgetItemRow key={e._id || i} item={e} onToggle={() => e._id && togglePaid(current._id, e._id)} />
+            ))}
+            {math.pendingCount > 0 && (
+              <div className="row-between muted" style={{ padding: '10px 0', fontSize: 13, fontWeight: 700 }}>
+                <span>Falta pagar</span><span className="num">{money(math.pendingTotal)}</span>
+              </div>
+            )}
+          </section>
 
           <div className="grid2">
-            <button className="card" onClick={() => setEditingMoney(tab)} style={{ border: 0, textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 2 }}>
-              <span className="muted" style={{ fontSize: 12, display: 'flex', gap: 4, alignItems: 'center' }}>Te entra <IconEdit size={13} /></span>
-              <span className="num good" style={{ fontSize: 20, fontWeight: 800 }}>{money(section.income, 'GTQ', { decimals: false })}</span>
-              {section.incomeReceived > 0 && <span className="muted" style={{ fontSize: 11 }}>Recibido {money(section.incomeReceived, 'GTQ', { decimals: false })}</span>}
+            <button className="btn big" onClick={share} disabled={sharing} style={{ color: 'var(--accent)', background: 'var(--accent-soft)' }}>
+              <IconShare size={18} />{sharing ? 'Armando…' : 'Compartir'}
             </button>
-            <button className="card" onClick={() => setEditingMoney(tab)} style={{ border: 0, textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 2 }}>
-              <span className="muted" style={{ fontSize: 12, display: 'flex', gap: 4, alignItems: 'center' }}>Vas a ahorrar <IconEdit size={13} /></span>
-              <span className="num" style={{ fontSize: 20, fontWeight: 800 }}>{money(section.savings, 'GTQ', { decimals: false })}</span>
-            </button>
+            <Link to={`/presupuesto/editar/${current._id}`} className="btn big" style={{ color: 'var(--accent)' }}><IconEdit size={18} />Editar</Link>
           </div>
-
-          <div className="card stack">
-            <div className="row-between" style={{ alignItems: 'baseline' }}>
-              <span className="muted" style={{ fontSize: 13 }}>{section.freeToSpend >= 0 ? 'Libre para gastar' : 'Te pasaste por'}</span>
-              <span className={`num ${section.freeToSpend >= 0 ? 'accent' : 'warn'}`} style={{ fontSize: 26, fontWeight: 800 }}>{money(Math.abs(section.freeToSpend))}</span>
-            </div>
-            <div className="bar" style={{ height: 12, borderRadius: 6 }} aria-hidden="true">
-              <span style={{ width: w(section.spent), background: 'var(--accent)', borderRadius: 0 }} />
-              <span style={{ width: w(section.unbudgeted), background: '#E8590C', borderRadius: 0 }} />
-              <span style={{ width: w(section.savings), background: '#9AA9F5', borderRadius: 0 }} />
-            </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 14px', fontSize: 12 }} className="muted">
-              <span><span style={{ color: 'var(--accent)' }}>●</span> Gastado {money(section.spent, 'GTQ', { decimals: false })}</span>
-              <span><span style={{ color: '#E8590C' }}>●</span> Fuera del plan {money(section.unbudgeted, 'GTQ', { decimals: false })}</span>
-              <span><span style={{ color: '#9AA9F5' }}>●</span> Ahorro {money(section.savings, 'GTQ', { decimals: false })}</span>
-            </div>
-          </div>
-
-          <div className="card tight">
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 70px 70px 28px', gap: 8, padding: '10px 0', fontSize: 11, fontWeight: 700, borderBottom: '1px solid var(--line-soft)' }} className="muted">
-              <span>RENGLÓN</span><span style={{ textAlign: 'right' }}>PLAN</span><span style={{ textAlign: 'right' }}>REAL</span><span />
-            </div>
-            {section.lines.length === 0 && <p className="empty">Este presupuesto no tiene renglones todavía.</p>}
-            {section.lines.map((l) => {
-              const over = l.spent > l.planned
-              const note = l.isPaid ? (over ? `Pagado · +${money(l.spent - l.planned, 'GTQ', { decimals: false })}` : l.spent < l.planned ? `Pagado · sobró ${money(l.planned - l.spent, 'GTQ', { decimals: false })}` : 'Pagado')
-                : over ? `+${money(l.spent - l.planned, 'GTQ', { decimals: false })} de más` : `Quedan ${money(l.remaining, 'GTQ', { decimals: false })}`
-              return (
-                <div key={l._id} style={{ display: 'grid', gridTemplateColumns: '1fr 70px 70px 28px', gap: 8, alignItems: 'center', minHeight: 56, borderBottom: '1px solid var(--line-soft)' }}>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-                    <span style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{l.category ? `${cats(l.category).icon} ` : ''}{l.name}</span>
-                    <span style={{ fontSize: 11, fontWeight: 600 }} className={over ? 'warn' : 'muted'}>{note}</span>
-                  </div>
-                  <span className="num muted" style={{ textAlign: 'right', fontSize: 14 }}>{money(l.planned, 'GTQ', { decimals: false })}</span>
-                  <span className={`num ${over ? 'warn' : ''}`} style={{ textAlign: 'right', fontSize: 14, fontWeight: 800 }}>{money(l.spent, 'GTQ', { decimals: false })}</span>
-                  <button className="check" aria-pressed={l.isPaid} aria-label={l.isPaid ? `Desmarcar ${l.name}` : `Marcar ${l.name} como pagado`}
-                    onClick={() => (l.isPaid ? unpay(l) : setPaying({ line: l, section }))}>
-                    <span>{l.isPaid && <span style={{ color: '#fff', display: 'flex' }}><IconCheck size={14} stroke={3.5} /></span>}</span>
-                  </button>
-                </div>
-              )
-            })}
-          </div>
-
-          {section.unbudgetedByCategory.length > 0 && (
-            <div className="card stack" style={{ gap: 6 }}>
-              <div className="row-between"><span style={{ fontWeight: 800 }}>Fuera del plan</span><span className="num warn" style={{ fontWeight: 800 }}>{money(section.unbudgeted)}</span></div>
-              {section.unbudgetedByCategory.map((u) => (
-                <div key={u.category} className="row-between muted" style={{ fontSize: 14 }}>
-                  <span>{cats(u.category).icon} {cats(u.category).name}</span>
-                  <span className="num">{money(u.amount)}</span>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <Link to={`/presupuesto/editar/${current!._id}`} className="btn big" style={{ color: 'var(--accent)' }}>Editar renglones</Link>
         </>
       )}
 
-      {paying && current && (
-        <PayLineSheet budgetId={current._id} line={paying.line} section={paying.section} onClose={() => setPaying(null)} />
+      {image && (
+        <Sheet title="Imagen del presupuesto" onClose={closeImage}>
+          <img src={image.url} alt="Imagen del presupuesto" style={{ width: '100%', borderRadius: 12, border: '1px solid var(--line)' }} />
+          <button className="btn primary big" onClick={() => shareFile(image.file).then(closeImage).catch(() => {})}><IconShare size={18} />Compartir imagen</button>
+        </Sheet>
       )}
-      {editingMoney !== null && budget.data && (
-        <MoneySheet budget={budget.data} index={editingMoney} onClose={() => setEditingMoney(null)} />
+
+      {editingMoney !== null && current && (
+        <MoneySheet budget={current} index={editingMoney} onClose={() => setEditingMoney(null)} />
       )}
     </main>
-  )
-}
-
-/** Marcar pagado con el monto real: muestra cómo cambia lo libre antes de guardar. */
-function PayLineSheet({ budgetId, line, section, onClose }: { budgetId: string; line: SummaryLine; section: SummarySection; onClose: () => void }) {
-  const cats = useCategoryMap()
-  const { data: cards = [] } = useCards()
-  const refresh = useRefreshMoney()
-  const toast = useToast()
-  const pending = Math.max(0, line.planned - line.spent)
-  const [amount, setAmount] = useState(String(pending || line.planned))
-  const [method, setMethod] = useState<PaymentMethod>('debit')
-  const [card, setCard] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-
-  const value = Number(amount.replace(/,/g, '')) || 0
-  const before = Math.max(line.planned, line.spent)
-  const after = line.spent + value
-  const freeAfter = section.freeToSpend - (after - before)
-  const diff = after - line.planned
-
-  const save = async () => {
-    setError(null)
-    if (method === 'credit_card' && !card) return setError('Elegí con qué tarjeta pagaste.')
-    setBusy(true)
-    try {
-      await api.post(`/budgets/${budgetId}/expenses/${line._id}/pay`, {
-        paymentMethod: method,
-        ...(card ? { card } : {}),
-        ...(value > 0 ? { amount: value } : {}),
-      })
-      await refresh()
-      toast(`${line.name} marcado como pagado.`)
-      onClose()
-    } catch (e) {
-      setError(errorMessage(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const fx = diff > 0
-    ? { title: `Te pasaste ${money(diff)}: se resta de lo libre`, bg: 'var(--warn-soft)', ink: 'var(--warn)' }
-    : diff < 0
-      ? { title: `Te sobraron ${money(-diff)}: vuelven a lo libre`, bg: 'var(--good-soft)', ink: 'var(--good)' }
-      : { title: 'Justo lo planeado: lo libre no cambia', bg: 'var(--accent-soft)', ink: 'var(--accent)' }
-
-  return (
-    <Sheet title={`Marcar ${line.name} como pagado`} onClose={onClose}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-        <span className="emoji" style={{ background: 'var(--surface-2)', width: 44, height: 44 }} aria-hidden="true">{cats(line.category).icon}</span>
-        <div className="row-main">
-          <h2 style={{ fontSize: 18, fontWeight: 800 }}>{line.name}</h2>
-          <span className="muted" style={{ fontSize: 13 }}>Planeado <strong className="num" style={{ color: 'var(--ink)' }}>{money(line.planned)}</strong>{line.spent > 0 ? ` · ya llevás ${money(line.spent)}` : ''}</span>
-        </div>
-      </div>
-      <div className="field">
-        <label htmlFor="pay-amount">¿Cuánto pagaste?</label>
-        <input id="pay-amount" className="input num" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} style={{ fontSize: 22, fontWeight: 800, height: 60 }} />
-      </div>
-      <PaymentPicker method={method} card={card} cards={cards} onChange={(m, c) => { setMethod(m); setCard(c) }} label="¿Con qué?" />
-      <div style={{ background: fx.bg, borderRadius: 16, padding: 14, display: 'flex', flexDirection: 'column', gap: 6 }} aria-live="polite">
-        <span style={{ fontSize: 13, fontWeight: 700, color: fx.ink }}>{fx.title}</span>
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
-          <span className="muted" style={{ fontSize: 13 }}>Libre para gastar</span>
-          <span className="num muted" style={{ fontSize: 14, textDecoration: 'line-through' }}>{money(section.freeToSpend)}</span>
-          <span className="num" style={{ fontSize: 20, fontWeight: 800, color: fx.ink }}>{money(freeAfter)}</span>
-        </div>
-      </div>
-      {error && <p className="error-text" role="alert">{error}</p>}
-      <button className="btn primary big" onClick={save} disabled={busy}>{busy ? 'Guardando…' : 'Marcar pagado'}</button>
-    </Sheet>
   )
 }
 
@@ -256,13 +171,14 @@ function MoneySheet({ budget, index, onClose }: { budget: BudgetT; index: number
   const [error, setError] = useState<string | null>(null)
   const refresh = useRefreshMoney()
   const toast = useToast()
+  const preview = sectionMath({ ...sec, income: Number(income) || 0, savings: Number(savings) || 0 })
 
   const save = async () => {
     const sections = budget.sections.map((s, i) => (i === index ? { ...s, income: Number(income) || 0, savings: Number(savings) || 0 } : s))
     try {
       await api.put(`/budgets/${budget._id}`, budgetPayload({ ...budget, sections }))
       await refresh()
-      toast('Listo, ya recalculé lo libre.')
+      toast('Listo.')
       onClose()
     } catch (e) {
       setError(errorMessage(e))
@@ -280,6 +196,9 @@ function MoneySheet({ budget, index, onClose }: { budget: BudgetT; index: number
         <label htmlFor="savings">¿Cuánto vas a ahorrar?</label>
         <input id="savings" className="input num" inputMode="decimal" value={savings} onChange={(e) => setSavings(e.target.value)} placeholder="0" />
       </div>
+      <p className="muted" style={{ fontSize: 14 }} aria-live="polite">
+        Pisto para gastar: <strong className="num" style={{ color: 'var(--ink)' }}>{money(preview.toSpend)}</strong>
+      </p>
       {error && <p className="error-text" role="alert">{error}</p>}
       <button className="btn primary big" onClick={save}>Guardar</button>
     </Sheet>

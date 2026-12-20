@@ -2,13 +2,15 @@ import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { CreditCardView } from '../components/CreditCardView'
 import { IconFace, IconGear } from '../components/Icons'
+import { BudgetItemRow } from '../components/BudgetItem'
 import { MovementRow, MovementSheet } from '../components/Movement'
 import { ErrorState } from '../components/States'
 import { useToast } from '../components/Toast'
 import { errorMessage } from '../lib/api'
+import { currentSectionIndex, sectionMath, useTogglePaid } from '../lib/budget'
 import { MONTHS, lastDayOfMonth, localParts, money, shortDate } from '../lib/format'
 import { registerFaceId } from '../lib/passkeys'
-import { useCards, useCurrentSummary, useMe, useMovements, useReviewCount } from '../lib/queries'
+import { useBudgets, useCards, useMe, useMovements, useReviewCount } from '../lib/queries'
 import type { Movement } from '../lib/types'
 
 function greeting() {
@@ -18,7 +20,7 @@ function greeting() {
 
 export default function Home() {
   const me = useMe()
-  const summary = useCurrentSummary()
+  const budgets = useBudgets()
   const cards = useCards()
   const review = useReviewCount()
   const latest = useMovements({ limit: '5' })
@@ -26,15 +28,20 @@ export default function Home() {
   const location = useLocation()
   const navigate = useNavigate()
   const toast = useToast()
+  const togglePaid = useTogglePaid(toast)
   const [offer, setOffer] = useState(Boolean((location.state as { offerFaceId?: boolean } | null)?.offerFaceId))
 
-  const s = summary.data
-  const section = s ? s.sections[s.currentSection ?? 0] : null
-  const available = section ? section.income - section.savings : 0
-  const freePct = section && available > 0 ? Math.max(0, Math.min(100, Math.round((section.freeToSpend / available) * 100))) : 0
-  const { m, d } = localParts()
+  const { y, m, d } = localParts()
+  const budget = budgets.data?.find((b) => b.year === y && b.month === m) ?? null
+  const index = budget ? Math.min(currentSectionIndex(budget, d), budget.sections.length - 1) : 0
+  const section = budget?.sections[index] ?? null
+  const math = section ? sectionMath(section) : null
+  const total = section?.expenses.length ?? 0
+  const paidPct = math && total ? Math.round((math.paidCount / total) * 100) : 0
   const mon = MONTHS[m - 1].slice(0, 3)
-  const range = s?.type === 'bi-weekly' && s.sections.length > 1 ? (d <= 15 ? `1–15 ${mon}` : `16–${lastDayOfMonth(localParts().y, m)} ${mon}`) : MONTHS[m - 1]
+  const biweekly = budget?.type === 'bi-weekly' && budget.sections.length > 1
+  const range = biweekly ? (index === 0 ? `1–15 ${mon}` : `16–${lastDayOfMonth(y, m)} ${mon}`) : MONTHS[m - 1]
+  const pending = section?.expenses.filter((e) => !e.isPaid) ?? []
 
   const activateFaceId = async () => {
     try {
@@ -59,26 +66,29 @@ export default function Home() {
             <Link to="/ajustes" aria-label="Ajustes" className="icon-btn" style={{ background: 'rgba(255,255,255,0.16)', color: '#fff' }}><IconGear /></Link>
           </div>
         </div>
-        {summary.isLoading && <div className="skeleton" style={{ height: 112, opacity: 0.25 }} />}
-        {summary.isError && <p className="soft">{errorMessage(summary.error)}</p>}
-        {s === null && (
+        {budgets.isLoading && <div className="skeleton" style={{ height: 112, opacity: 0.25 }} />}
+        {budgets.isError && <p className="soft">{errorMessage(budgets.error)}</p>}
+        {budgets.data && !budget && (
           <div className="stack">
             <p className="soft">No tenés presupuesto para {MONTHS[m - 1]}.</p>
             <Link to="/presupuesto" className="btn" style={{ alignSelf: 'flex-start', color: 'var(--accent)' }}>Crear presupuesto</Link>
           </div>
         )}
-        {section && (
+        {section && math && (
           <Link to="/presupuesto" style={{ display: 'flex', alignItems: 'center', gap: 18 }}>
-            <div className="ring" style={{ background: `conic-gradient(#fff 0 ${freePct}%, rgba(255,255,255,0.22) 0)` }}>
+            <div className="ring" style={{ background: `conic-gradient(#fff 0 ${paidPct}%, rgba(255,255,255,0.22) 0)` }}
+              aria-label={`${math.paidCount} de ${total} gastos del presupuesto pagados`}>
               <div>
-                <span className="num" style={{ fontSize: 22, fontWeight: 800 }}>{freePct}%</span>
-                <span style={{ fontSize: 11 }} className="soft">libre</span>
+                <span className="num" style={{ fontSize: 20, fontWeight: 800 }}>{math.paidCount}/{total}</span>
+                <span style={{ fontSize: 11 }} className="soft">pagados</span>
               </div>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
-              <span className="soft" style={{ fontSize: 13 }}>{section.freeToSpend >= 0 ? 'Te quedan para gastar' : 'Te pasaste por'}</span>
-              <span className="num" style={{ fontSize: 32, fontWeight: 800, letterSpacing: -1, lineHeight: 1.1 }}>{money(Math.abs(section.freeToSpend))}</span>
-              <span className="soft" style={{ fontSize: 13 }}>Gastado {money(section.spent, 'GTQ', { decimals: false })} · fuera del plan {money(section.unbudgeted, 'GTQ', { decimals: false })}</span>
+              <span className="soft" style={{ fontSize: 13 }}>Pisto para gastar {biweekly ? 'esta quincena' : 'este mes'}</span>
+              <span className="num" style={{ fontSize: 32, fontWeight: 800, letterSpacing: -1, lineHeight: 1.1 }}>{money(math.toSpend)}</span>
+              <span className="soft" style={{ fontSize: 13 }}>
+                Te entra {money(math.income, 'GTQ', { decimals: false })} · gastos {money(math.planned, 'GTQ', { decimals: false })} · ahorro {money(math.savings, 'GTQ', { decimals: false })}
+              </span>
             </div>
           </Link>
         )}
@@ -99,6 +109,18 @@ export default function Home() {
           <span style={{ flex: 1, fontSize: 14, fontWeight: 600 }}>Movimientos por revisar</span>
           <span className="accent" style={{ fontWeight: 700, fontSize: 14 }}>Ver</span>
         </Link>
+      )}
+
+      {budget && section && pending.length > 0 && (
+        <section className="card tight" aria-labelledby="pending-title">
+          <div className="row-between" style={{ padding: '12px 0 8px' }}>
+            <h2 id="pending-title" style={{ fontSize: 15, fontWeight: 800 }}>Te falta pagar</h2>
+            <span className="num muted" style={{ fontSize: 13, fontWeight: 700 }}>{money(math!.pendingTotal)}</span>
+          </div>
+          {pending.map((e, i) => (
+            <BudgetItemRow key={e._id || i} item={e} onToggle={() => e._id && togglePaid(budget._id, e._id)} />
+          ))}
+        </section>
       )}
 
       {cards.data && cards.data.length > 0 && (

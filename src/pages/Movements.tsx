@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router'
 import { MovementRow, MovementSheet } from '../components/Movement'
 import { ErrorState, Loading } from '../components/States'
 import { MONTHS, dayLabel, lastDayOfMonth, localParts, money, moneyShort, pad, todayISO } from '../lib/format'
-import { useCards, useCategoryMap, useCurrentSummary, useMovements, useReviewCount } from '../lib/queries'
+import { useCards, useCategoryMap, useMovements, useReviewCount } from '../lib/queries'
 import type { Movement } from '../lib/types'
 
 type Range = 'semana' | 'quincena' | 'mes'
@@ -40,13 +40,12 @@ export default function Movements() {
   const cats = useCategoryMap()
   const cards = useCards()
   const reviewCount = useReviewCount()
-  const summary = useCurrentSummary()
 
   // Todo el rango para la gráfica; la lista se filtra aquí mismo.
   const all = useMovements(reviewOnly ? { status: 'review', limit: '200' } : { from: r.from, to: r.to, limit: '200' })
   const rate = (m: Movement) => (m.currency === 'USD' ? cards.data?.find((c) => c._id === m.card)?.exchangeRate || 8 : 1)
 
-  const { expenses, incomes, bars, planTotal } = useMemo(() => {
+  const { expenses, incomes, bars } = useMemo(() => {
     const items = all.data?.items || []
     const byCat = new Map<string, number>()
     let expenses = 0
@@ -59,22 +58,12 @@ export default function Movements() {
         byCat.set(m.category, (byCat.get(m.category) || 0) + q)
       }
     }
-    // Lo planeado por categoría en el presupuesto (mes completo o la quincena actual).
-    const plan = new Map<string, number>()
-    const s = summary.data
-    if (s && range !== 'semana') {
-      const sections = range === 'mes' ? s.sections : [s.sections[s.currentSection ?? 0]]
-      for (const sec of sections) for (const l of sec.lines) if (l.category) plan.set(l.category, (plan.get(l.category) || 0) + l.planned)
-    }
-    const bars = [...byCat.entries()]
-      .map(([key, spent]) => ({ key, spent, plan: plan.get(key) || 0 }))
-      .sort((a, b) => b.spent - a.spent)
-    const planTotal = [...plan.values()].reduce((a, b) => a + b, 0)
-    return { expenses, incomes, bars, planTotal }
+    const bars = [...byCat.entries()].map(([key, spent]) => ({ key, spent })).sort((a, b) => b.spent - a.spent)
+    return { expenses, incomes, bars }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [all.data, summary.data, range, cards.data])
+  }, [all.data, cards.data])
 
-  const max = Math.max(1, ...bars.map((b) => Math.max(b.spent, b.plan)))
+  const max = Math.max(1, ...bars.map((b) => b.spent))
   const px = (v: number) => `${Math.max(80, Math.round((v / max) * 200))}px`
 
   const list = (all.data?.items || []).filter(
@@ -90,7 +79,6 @@ export default function Movements() {
     else groups.push({ day, items: [m] })
   }
 
-  const over = planTotal > 0 ? expenses - planTotal : 0
 
   return (
     <main className="screen">
@@ -108,11 +96,7 @@ export default function Movements() {
       {!reviewOnly && (
         <>
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
-            {over !== 0 && (
-              <span style={{ fontSize: 12, fontWeight: 700 }} className={over > 0 ? 'warn' : 'good'}>
-                {over > 0 ? `${money(over, 'GTQ', { decimals: false })} sobre el presupuesto` : `${money(-over, 'GTQ', { decimals: false })} debajo del presupuesto`}
-              </span>
-            )}
+            <span className="muted" style={{ fontSize: 12, fontWeight: 700 }}>Gastado</span>
             <span className="num" style={{ fontSize: 38, fontWeight: 800, letterSpacing: -1.5, lineHeight: 1 }}>{money(expenses)}</span>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
               <span className="chip num" style={{ height: 32 }}>− {money(expenses, 'GTQ', { decimals: false })} gastos</span>
@@ -124,15 +108,14 @@ export default function Movements() {
             <div className="bars" role="group" aria-label="Gasto por categoría. Tocá una para filtrar">
               {bars.map((b) => {
                 const c = cats(b.key)
-                const pct = b.plan ? Math.round((b.spent / b.plan) * 100) : null
+                const share = expenses ? Math.round((b.spent / expenses) * 100) : 0
                 return (
                   <button key={b.key} className="col" aria-pressed={category === b.key} onClick={() => setCategory(category === b.key ? undefined : b.key)}
-                    aria-label={`${c.name}: ${money(b.spent)}${pct !== null ? `, ${pct}% de lo planeado` : ', sin plan'}`}>
-                    {b.plan > 0 && <span className="plan" style={{ height: px(b.plan) }} />}
+                    aria-label={`${c.name}: ${money(b.spent)}, ${share}% de lo gastado`}>
                     <span className="fill" style={{ height: px(b.spent), background: `color-mix(in srgb, ${c.color} 28%, #fff)` }}>
                       <span style={{ fontSize: 22, lineHeight: 1.2 }} aria-hidden="true">{c.icon}</span>
                       <span className="num" style={{ fontSize: 13, fontWeight: 800 }}>{moneyShort(b.spent)}</span>
-                      <span className="num" style={{ fontSize: 11, fontWeight: 600, color: pct === null || pct > 100 ? '#B33D0A' : '#4A505C' }}>{pct === null ? 'sin plan' : `${pct}%`}</span>
+                      <span className="num" style={{ fontSize: 11, fontWeight: 600, color: '#4A505C' }}>{share}%</span>
                     </span>
                   </button>
                 )
