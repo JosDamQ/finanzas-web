@@ -53,7 +53,7 @@ export function MovementRow({ m, cards, onOpen }: { m: Movement; cards?: CreditC
   const meta = [m.status === 'review' ? 'Por revisar' : cat.name, method, m.source ? SOURCE_LABEL[m.source] : null].filter(Boolean).join(' · ')
   const income = m.type === 'income'
   return (
-    <SwipeAction label="Pagado" onAction={owedOnCard(m) ? () => void pay(m, card?.name) : undefined}>
+    <SwipeAction label="Pagar" onAction={owedOnCard(m) ? () => void pay(m, card?.name) : undefined}>
       <button className="list-row" onClick={onOpen}>
         <span className="emoji" style={{ background: tint(cat.color) }} aria-hidden="true">{cat.icon}</span>
         <span className="row-main">

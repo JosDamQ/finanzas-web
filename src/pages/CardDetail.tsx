@@ -94,16 +94,19 @@ export default function CardDetail() {
         {shown.map((t) => {
           const c = cats(t.category)
           const payable = !t.isPaid && t.type !== 'income'
+          const payOne = () =>
+            window.confirm(`¿Marcar "${t.merchant || t.description}" como pagado? Se descuenta de lo que debés en ${card.name}.`) &&
+            act(`/credit-cards/transactions/${t._id}/pay`, 'Consumo marcado como pagado.')
           return (
-            <SwipeAction key={t._id} label="Pagado" onAction={payable ? () => window.confirm(`¿Marcar "${t.merchant || t.description}" como pagado?`) && act(`/credit-cards/transactions/${t._id}/pay`, 'Consumo marcado como pagado.') : undefined}>
+            <SwipeAction key={t._id} label="Pagar" onAction={payable ? () => payOne() : undefined}>
               <div className="list-row">
                 <span className="emoji" style={{ background: 'var(--surface-2)' }} aria-hidden="true">{c.icon}</span>
                 <span className="row-main">
                   <span>{t.merchant || t.description}</span>
-                  <span className="row-sub">{shortDate(t.date)} · {money(t.amount, t.currency)}{t.isPaid ? ' · pagado' : ''}</span>
+                  <span className="row-sub">{shortDate(t.date)} · {money(t.amount, t.currency)}{t.type === 'income' ? '' : t.isPaid ? ' · pagado' : ' · pendiente'}</span>
                 </span>
                 {payable && (
-                  <button className="btn sm" onClick={() => act(`/credit-cards/transactions/${t._id}/pay`, 'Consumo marcado como pagado.')} style={{ color: 'var(--accent)', background: 'var(--accent-soft)' }}>Pagado</button>
+                  <button className="btn sm" onClick={payOne} aria-label={`Marcar ${t.merchant || t.description} como pagado`} style={{ color: 'var(--accent)', background: 'var(--accent-soft)' }}>Pagar</button>
                 )}
               </div>
             </SwipeAction>
