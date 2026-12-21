@@ -114,7 +114,7 @@ function Editor({ b }: { b?: Budget }) {
                 <input className="input" aria-label="Nombre del renglón" placeholder="Renta" value={e.name} onChange={(ev) => updateLine(i, j, { name: ev.target.value })} style={{ height: 44 }} />
                 <select className="input" aria-label="Categoría" value={expenseCats.some((c) => c.key === e.category) ? e.category : ''} onChange={(ev) => updateLine(i, j, { category: ev.target.value || 'General' })} style={{ height: 40, fontSize: 14 }}>
                   <option value="">Sin categoría</option>
-                  {expenseCats.map((c) => <option key={c.key} value={c.key}>{c.icon} {c.name}</option>)}
+                  {expenseCats.filter((c) => !c.hidden || c.key === e.category).map((c) => <option key={c.key} value={c.key}>{c.icon} {c.name}</option>)}
                 </select>
               </div>
               <input className="input num" aria-label="Monto planeado" inputMode="decimal" placeholder="0" value={e.amount || ''} onChange={(ev) => updateLine(i, j, { amount: raw(ev.target.value) })} style={{ height: 44, alignSelf: 'start' }} />
@@ -127,7 +127,7 @@ function Editor({ b }: { b?: Budget }) {
         </section>
       ))}
 
-      <p className="muted" style={{ fontSize: 13 }}>Con categoría, los gastos que registrés de esa categoría se suman solos al renglón.</p>
+      <p className="muted" style={{ fontSize: 13 }}>La categoría es solo para ordenar: tus gastos no cambian el presupuesto.</p>
       {error && <p className="error-text" role="alert">{error}</p>}
       <button className="btn primary big" onClick={save} disabled={busy}>{busy ? 'Guardando…' : 'Guardar presupuesto'}</button>
       {b && <button className="btn danger big" onClick={remove}>Borrar presupuesto</button>}

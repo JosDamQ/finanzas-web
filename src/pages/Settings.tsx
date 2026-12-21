@@ -1,12 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { useNavigate } from 'react-router'
-import { IconBack, IconBell, IconCopy, IconFace, IconKey, IconTrash } from '../components/Icons'
+import { Link, useNavigate } from 'react-router'
+import { IconBack, IconBell, IconChevron, IconCopy, IconFace, IconKey, IconTrash } from '../components/Icons'
 import { useToast } from '../components/Toast'
 import { api, errorMessage } from '../lib/api'
 import { shortDate } from '../lib/format'
 import { registerFaceId, supportsFaceId } from '../lib/passkeys'
-import { keys, useCategories, useMe } from '../lib/queries'
+import { useCategories, useMe } from '../lib/queries'
 import type { ApiKey, Passkey } from '../lib/types'
 
 const GUIDE_URL = 'https://github.com/JosDamQ/finanzas-api/blob/main/docs/ATAJOS.md'
@@ -201,47 +201,15 @@ function ShortcutsSection() {
 }
 
 function CategoriesSection() {
-  const toast = useToast()
-  const qc = useQueryClient()
   const { data = [] } = useCategories()
-  const [name, setName] = useState('')
-  const [icon, setIcon] = useState('')
-  const custom = data.filter((c) => !c.isDefault)
-
-  const add = async () => {
-    if (!name.trim()) return
-    try {
-      await api.post('/categories', { name: name.trim(), icon: icon.trim() || '🏷️' })
-      setName('')
-      setIcon('')
-      await qc.invalidateQueries({ queryKey: keys.categories })
-    } catch (e) {
-      toast(errorMessage(e))
-    }
-  }
-  const remove = async (key: string, label: string) => {
-    if (!window.confirm(`¿Borrar "${label}"? Sus movimientos pasan a Otros.`)) return
-    await api.del(`/categories/${key}`).catch((e) => toast(errorMessage(e)))
-    await qc.invalidateQueries({ queryKey: keys.categories })
-  }
-
+  const active = data.filter((c) => !c.hidden)
   return (
-    <section className="card stack" aria-labelledby="cats">
-      <h2 id="cats" className="section-title">Categorías</h2>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-        {data.filter((c) => c.isDefault).map((c) => <span key={c.key} className="chip" style={{ background: 'var(--surface-2)', height: 32, fontSize: 13 }}>{c.icon} {c.name}</span>)}
-      </div>
-      {custom.map((c) => (
-        <div key={c.key} className="row-between">
-          <span>{c.icon} {c.name}</span>
-          <button className="icon-btn" aria-label={`Borrar ${c.name}`} onClick={() => remove(c.key, c.name)} style={{ color: 'var(--warn)', background: 'var(--surface-2)' }}><IconTrash size={18} /></button>
-        </div>
-      ))}
-      <div style={{ display: 'grid', gridTemplateColumns: '64px 1fr', gap: 8 }}>
-        <input className="input" aria-label="Emoji" value={icon} onChange={(e) => setIcon(e.target.value)} placeholder="⚽" style={{ textAlign: 'center', fontSize: 20 }} />
-        <input className="input" aria-label="Nombre de la categoría" value={name} onChange={(e) => setName(e.target.value)} placeholder="Nueva categoría" />
-      </div>
-      <button className="btn" onClick={add} style={{ color: 'var(--accent)', background: 'var(--accent-soft)' }}>Agregar categoría</button>
-    </section>
+    <Link to="/ajustes/categorias" className="card row-between">
+      <span className="row-main">
+        <span>Categorías</span>
+        <span className="row-sub">{active.length} activas · crear, editar o eliminar</span>
+      </span>
+      <IconChevron size={20} />
+    </Link>
   )
 }

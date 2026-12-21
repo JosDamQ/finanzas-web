@@ -102,7 +102,13 @@ export default function Add() {
     }
   }
 
-  const shown = categories.filter((c) => c.type === type || c.key === 'otros')
+  const shown = categories.filter((c) => !c.hidden && (c.type === type || c.key === 'otros'))
+  const changeType = (next: 'expense' | 'income') => {
+    if (next === type) return
+    setType(next)
+    const options = categories.filter((c) => !c.hidden && c.type === next)
+    setCategory(next === 'expense' ? 'otros' : (options.find((c) => c.key === 'ingreso_extra') || options[0])?.key || 'otros')
+  }
 
   return (
     <main className="app screen full">
@@ -121,8 +127,8 @@ export default function Add() {
 
       <div className="card" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
         <div className="seg" style={{ background: 'var(--surface-2)' }}>
-          <button aria-pressed={type === 'expense'} onClick={() => { setType('expense'); if (category === 'salario' || category === 'ingreso_extra') setCategory('otros') }}>Gasto</button>
-          <button aria-pressed={type === 'income'} onClick={() => { setType('income'); setCategory('ingreso_extra') }}>Ingreso</button>
+          <button aria-pressed={type === 'expense'} onClick={() => changeType('expense')}>Gasto</button>
+          <button aria-pressed={type === 'income'} onClick={() => changeType('income')}>Ingreso</button>
         </div>
         <label htmlFor="amount" className="muted" style={{ fontSize: 13, marginTop: 6 }}>Monto</label>
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'center', gap: 4, maxWidth: '100%' }}>

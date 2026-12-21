@@ -85,7 +85,7 @@ export function MovementSheet({ movement, onClose }: { movement: Movement; onClo
   const review = movement.status === 'review'
   const { pay, unpay } = useCardPayment()
   const cardName = cards.find((c) => c._id === movement.card)?.name
-  const shown = categories.filter((c) => c.type === movement.type || c.key === category || c.key === 'otros')
+  const shown = categories.filter((c) => c.key === movement.category || (!c.hidden && (c.type === movement.type || c.key === 'otros')))
 
   const body = () => {
     const value = Number(amount.replace(/,/g, ''))

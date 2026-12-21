@@ -8,6 +8,7 @@ import BudgetEdit from './pages/BudgetEdit'
 import CardDetail from './pages/CardDetail'
 import CardForm from './pages/CardForm'
 import Cards from './pages/Cards'
+import Categories from './pages/Categories'
 import Home from './pages/Home'
 import Login from './pages/Login'
 import Movements from './pages/Movements'
@@ -39,6 +40,7 @@ export default function App() {
         <Route path="/ajustes" element={<Settings />} />
       </Route>
       <Route element={<Private tabs={false} />}>
+        <Route path="/ajustes/categorias" element={<Categories />} />
         <Route path="/agregar" element={<Add />} />
         <Route path="/presupuesto/editar/:id?" element={<BudgetEdit />} />
         <Route path="/tarjetas/nueva" element={<CardForm />} />

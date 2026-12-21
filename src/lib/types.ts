@@ -15,6 +15,9 @@ export interface Category {
   color: string
   type: 'expense' | 'income'
   isDefault: boolean
+  /** Eliminada: no se ofrece, pero los movimientos viejos la siguen mostrando. */
+  hidden?: boolean
+  keywords?: string[]
 }
 
 export interface Movement {
