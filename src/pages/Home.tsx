@@ -124,8 +124,8 @@ export default function Home() {
       )}
 
       {cards.data && cards.data.length > 0 && (
-        <div className="grid2">
-          {cards.data.slice(0, 2).map((c) => {
+        <div className={cards.data.length > 2 ? 'card-rail' : 'grid2'} aria-label="Tus tarjetas">
+          {cards.data.map((c) => {
             const pct = Math.round(c.usageRatio * 100)
             return (
               <Link key={c._id} to={`/tarjetas/${c._id}`} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>

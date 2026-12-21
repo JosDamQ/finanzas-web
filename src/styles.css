@@ -82,6 +82,14 @@ h1, h2, h3, p { margin: 0; }
 .section-title { font-size: 16px; font-weight: 800; }
 .row-between { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .stack { display: flex; flex-direction: column; gap: 10px; }
+/* Tarjetas en Inicio: deslizá a los lados para ver todas (se asoma la siguiente). */
+.card-rail {
+  display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory;
+  margin: 0 -20px; padding: 0 20px; scroll-padding: 0 20px;
+  scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain;
+}
+.card-rail::-webkit-scrollbar { display: none; }
+.card-rail > * { flex: 0 0 calc(46% - 5px); min-width: 0; scroll-snap-align: start; }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
