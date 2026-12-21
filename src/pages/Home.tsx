@@ -41,7 +41,11 @@ export default function Home() {
   const mon = MONTHS[m - 1].slice(0, 3)
   const biweekly = budget?.type === 'bi-weekly' && budget.sections.length > 1
   const range = biweekly ? (index === 0 ? `1–15 ${mon}` : `16–${lastDayOfMonth(y, m)} ${mon}`) : MONTHS[m - 1]
-  const pending = section?.expenses.filter((e) => !e.isPaid) ?? []
+  // Lo pendiente de todo el mes, por quincena: lo que se olvidó de la primera sale primero, como atrasado.
+  const pending = (budget?.sections ?? [])
+    .map((s, i) => ({ title: s.title, late: i < index, items: s.expenses.filter((e) => !e.isPaid), total: sectionMath(s).pendingTotal }))
+    .filter((g) => g.items.length > 0)
+  const pendingCount = pending.reduce((a, g) => a + g.items.length, 0)
 
   const activateFaceId = async () => {
     try {
@@ -111,15 +115,28 @@ export default function Home() {
         </Link>
       )}
 
-      {budget && section && pending.length > 0 && (
+      {budget && pendingCount > 0 && (
         <section className="card tight" aria-labelledby="pending-title">
           <div className="row-between" style={{ padding: '12px 0 8px' }}>
-            <h2 id="pending-title" style={{ fontSize: 15, fontWeight: 800 }}>Te falta pagar</h2>
-            <span className="num muted" style={{ fontSize: 13, fontWeight: 700 }}>{money(math!.pendingTotal)}</span>
+            <h2 id="pending-title" style={{ fontSize: 15, fontWeight: 800 }}>Te falta pagar este mes <span className="muted num">({pendingCount})</span></h2>
+            <span className="num muted" style={{ fontSize: 13, fontWeight: 700 }}>{money(pending.reduce((a, g) => a + g.total, 0))}</span>
           </div>
-          {pending.map((e, i) => (
-            <BudgetItemRow key={e._id || i} item={e} onToggle={() => e._id && togglePaid(budget._id, e._id)} />
-          ))}
+          <div className="pending-list">
+            {pending.map((g, gi) => (
+              <div key={gi}>
+                {biweekly && (
+                  <h3 className={g.late ? 'pending-group warn' : 'pending-group muted'}>
+                    <span>{g.title}{g.late && ' · atrasado'}</span>
+                    <span className="num">{money(g.total)}</span>
+                  </h3>
+                )}
+                {g.items.map((e, i) => (
+                  <BudgetItemRow key={e._id || i} item={e} onToggle={() => e._id && togglePaid(budget._id, e._id)} />
+                ))}
+              </div>
+            ))}
+            {pendingCount > 4 && <div className="pending-fade" aria-hidden="true" />}
+          </div>
         </section>
       )}
 
