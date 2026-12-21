@@ -29,7 +29,7 @@ export default function Cards() {
             <div className="card stack" style={{ gap: 8, padding: '12px 16px' }}>
               <div className="row-between" style={{ fontSize: 13 }}>
                 <span style={{ fontWeight: 700 }}>Usado {money(c.totalDebtGTQ, 'GTQ', { decimals: false })} <span className={pct >= 50 ? 'warn' : 'good'}>· {pct}%</span></span>
-                <span className="muted">Pagás {shortDate(c.nextPaymentDate)}</span>
+                <span className="muted">{c.statement ? (c.statement.amountGTQ > 0 ? <>Pagás <strong className="num" style={{ color: 'var(--ink)' }}>{money(c.statement.amountGTQ)}</strong> el {shortDate(c.statement.dueDate)}</> : <>Nada que pagar el {shortDate(c.statement.dueDate)}</>) : <>Pagás {shortDate(c.nextPaymentDate)}</>}</span>
               </div>
               <div className="bar" aria-hidden="true"><span style={{ width: `${Math.min(100, pct)}%`, background: pct >= 90 ? 'var(--warn-strong)' : pct >= 50 ? '#E8590C' : 'var(--accent)' }} /></div>
               {!c.network && <span className="accent" style={{ fontSize: 13, fontWeight: 700 }}>Elegí si es Visa, Mastercard o Amex →</span>}

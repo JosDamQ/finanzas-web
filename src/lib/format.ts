@@ -32,7 +32,8 @@ export function localParts(d = new Date()) {
 export const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
 
 /** Una fecha sola (AAAA-MM-DD) es ese día en Guatemala, no medianoche UTC. */
-const asDate = (iso: string) => new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T12:00:00-06:00` : iso)
+const asDate = (iso: string) =>
+  new Date(/^\d{4}-\d{2}-\d{2}(T00:00:00(\.000)?Z)?$/.test(iso) ? `${iso.slice(0, 10)}T12:00:00-06:00` : iso)
 
 export function dayLabel(iso: string) {
   const key = todayISO(asDate(iso))
@@ -42,6 +43,12 @@ export function dayLabel(iso: string) {
   if (key === today) return `Hoy · ${label}`
   if (key === yesterday) return `Ayer · ${label}`
   return label.charAt(0).toUpperCase() + label.slice(1)
+}
+
+/** Día (AAAA-MM-DD) de una fecha guardada; las guardadas sin hora (medianoche UTC) son ese mismo día. */
+export function dayOf(iso: string) {
+  if (/^\d{4}-\d{2}-\d{2}(T00:00:00(\.000)?Z)?$/.test(iso)) return iso.slice(0, 10)
+  return todayISO(new Date(iso))
 }
 
 export function shortDate(iso: string) {

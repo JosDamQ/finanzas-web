@@ -131,7 +131,7 @@ export default function Home() {
               <Link key={c._id} to={`/tarjetas/${c._id}`} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <CreditCardView compact network={c.network} name={c.name} amount={money(c.availableGTQ, 'GTQ', { decimals: false })} sub="Disponible" />
                 <span className="muted" style={{ fontSize: 12 }}>
-                  <strong className={pct >= 50 ? 'warn' : 'good'}>{pct}% usado</strong> · paga {shortDate(c.nextPaymentDate)}
+                  <strong className={pct >= 50 ? 'warn' : 'good'}>{pct}% usado</strong> · {c.statement && c.statement.amountGTQ > 0 ? `paga ${money(c.statement.amountGTQ, 'GTQ', { decimals: false })} el ${shortDate(c.statement.dueDate)}` : `nada el ${shortDate(c.nextPaymentDate)}`}
                 </span>
               </Link>
             )

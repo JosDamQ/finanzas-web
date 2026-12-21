@@ -57,6 +57,21 @@ export interface CreditCard {
   availableInstallmentsGTQ: number
   usageRatio: number
   nextPaymentDate: string
+  statement: Statement
+}
+
+/** Lo que toca pagar en la próxima fecha de pago (lo de hasta el corte de ese pago). */
+export interface Statement {
+  dueDate: string
+  cutoffDate: string
+  closed: boolean
+  amountGTQ: number
+  transactionsGTQ: number
+  transactionsCount: number
+  installmentsGTQ: number
+  installmentsCount: number
+  nextDueDate: string
+  nextAmountGTQ: number
 }
 
 export interface Installment {

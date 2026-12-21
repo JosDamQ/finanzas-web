@@ -7,7 +7,8 @@ import { SwipeAction } from '../components/Swipe'
 import { ErrorState, Loading } from '../components/States'
 import { useToast } from '../components/Toast'
 import { api, errorMessage } from '../lib/api'
-import { money, shortDate, todayISO } from '../lib/format'
+import { dayOf, money, shortDate, todayISO } from '../lib/format'
+import type { Movement } from '../lib/types'
 import { useCard, useCategoryMap, useRefreshMoney } from '../lib/queries'
 
 export default function CardDetail() {
@@ -25,7 +26,9 @@ export default function CardDetail() {
   const { card, transactions, installments } = q.data!
   const pct = Math.round(card.usageRatio * 100)
   const unpaid = transactions.filter((t) => !t.isPaid)
-  const shown = showPaid ? transactions : unpaid
+  const st = card.statement
+  const forThisPayment = unpaid.filter((t) => dayOf(t.date) <= st.cutoffDate)
+  const forNextPayment = unpaid.filter((t) => dayOf(t.date) > st.cutoffDate)
   const active = installments.filter((i) => i.paidInstallments < i.totalInstallments)
 
   const act = async (path: string, msg: string) => {
@@ -36,6 +39,28 @@ export default function CardDetail() {
     } catch (e) {
       toast(errorMessage(e))
     }
+  }
+
+  const row = (t: Movement) => {
+    const c = cats(t.category)
+    const payable = !t.isPaid && t.type !== 'income'
+    const payOne = () =>
+      window.confirm(`¿Marcar "${t.merchant || t.description}" como pagado? Se descuenta de lo que debés en ${card.name}.`) &&
+      act(`/credit-cards/transactions/${t._id}/pay`, 'Consumo marcado como pagado.')
+    return (
+      <SwipeAction key={t._id} label="Pagar" onAction={payable ? () => payOne() : undefined}>
+        <div className="list-row">
+          <span className="emoji" style={{ background: 'var(--surface-2)' }} aria-hidden="true">{c.icon}</span>
+          <span className="row-main">
+            <span>{t.merchant || t.description}</span>
+            <span className="row-sub">{shortDate(t.date)} · {money(t.amount, t.currency)}{t.type === 'income' ? '' : t.isPaid ? ' · pagado' : ' · pendiente'}</span>
+          </span>
+          {payable && (
+            <button className="btn sm" onClick={payOne} aria-label={`Marcar ${t.merchant || t.description} como pagado`} style={{ color: 'var(--accent)', background: 'var(--accent-soft)' }}>Pagar</button>
+          )}
+        </div>
+      </SwipeAction>
+    )
   }
 
   return (
@@ -56,8 +81,30 @@ export default function CardDetail() {
         <div className="bar" aria-hidden="true"><span style={{ width: `${Math.min(100, pct)}%`, background: pct >= 90 ? 'var(--warn-strong)' : pct >= 50 ? '#E8590C' : 'var(--accent)' }} /></div>
         <div className="grid3" style={{ fontSize: 12 }}>
           <span className="muted">Corte<br /><strong style={{ color: 'var(--ink)', fontSize: 14 }}>día {card.cutoffDay}</strong></span>
-          <span className="muted">Pagás<br /><strong style={{ color: 'var(--ink)', fontSize: 14 }}>{shortDate(card.nextPaymentDate)}</strong></span>
+          <span className="muted">Pago<br /><strong style={{ color: 'var(--ink)', fontSize: 14 }}>día {card.paymentDay}</strong></span>
           <span className="muted">Para cuotas<br /><strong className="num" style={{ color: 'var(--ink)', fontSize: 14 }}>{money(card.availableInstallmentsGTQ, 'GTQ', { decimals: false })}</strong></span>
+        </div>
+      </div>
+
+      <div className="card stack" style={{ gap: 10 }}>
+        <div className="row-between">
+          <span className="row-main">
+            <span style={{ fontWeight: 700 }}>A pagar el {shortDate(st.dueDate)}</span>
+            <span className="row-sub">Lo de hasta el corte del {shortDate(st.cutoffDate)}{st.closed ? '' : ' (todavía no cierra)'}</span>
+          </span>
+          <strong className="num" style={{ fontSize: 22 }}>{money(st.amountGTQ)}</strong>
+        </div>
+        {(st.transactionsCount > 0 || st.installmentsCount > 0) && (
+          <span className="row-sub">
+            {[st.transactionsCount > 0 && `${st.transactionsCount} consumo${st.transactionsCount > 1 ? 's' : ''} ${money(st.transactionsGTQ)}`, st.installmentsCount > 0 && `${st.installmentsCount} cuota${st.installmentsCount > 1 ? 's' : ''} ${money(st.installmentsGTQ)}`].filter(Boolean).join(' · ')}
+          </span>
+        )}
+        <div className="row-between" style={{ borderTop: '1px solid var(--line, #e5e7eb)', paddingTop: 10 }}>
+          <span className="row-main">
+            <span>Para el {shortDate(st.nextDueDate)}</span>
+            <span className="row-sub">Lo de después del corte</span>
+          </span>
+          <span className="num muted" style={{ fontWeight: 700 }}>{money(st.nextAmountGTQ)}</span>
         </div>
       </div>
 
@@ -89,30 +136,29 @@ export default function CardDetail() {
         <h2 className="section-title">Consumos</h2>
         <button className="btn ghost" onClick={() => setShowPaid(!showPaid)}>{showPaid ? 'Solo pendientes' : 'Ver pagados'}</button>
       </div>
-      <div className="card tight">
-        {shown.length === 0 && <p className="empty">{showPaid ? 'Sin consumos.' : 'Nada pendiente en esta tarjeta.'}</p>}
-        {shown.map((t) => {
-          const c = cats(t.category)
-          const payable = !t.isPaid && t.type !== 'income'
-          const payOne = () =>
-            window.confirm(`¿Marcar "${t.merchant || t.description}" como pagado? Se descuenta de lo que debés en ${card.name}.`) &&
-            act(`/credit-cards/transactions/${t._id}/pay`, 'Consumo marcado como pagado.')
-          return (
-            <SwipeAction key={t._id} label="Pagar" onAction={payable ? () => payOne() : undefined}>
-              <div className="list-row">
-                <span className="emoji" style={{ background: 'var(--surface-2)' }} aria-hidden="true">{c.icon}</span>
-                <span className="row-main">
-                  <span>{t.merchant || t.description}</span>
-                  <span className="row-sub">{shortDate(t.date)} · {money(t.amount, t.currency)}{t.type === 'income' ? '' : t.isPaid ? ' · pagado' : ' · pendiente'}</span>
-                </span>
-                {payable && (
-                  <button className="btn sm" onClick={payOne} aria-label={`Marcar ${t.merchant || t.description} como pagado`} style={{ color: 'var(--accent)', background: 'var(--accent-soft)' }}>Pagar</button>
-                )}
-              </div>
-            </SwipeAction>
-          )
-        })}
-      </div>
+      {showPaid ? (
+        <div className="card tight">
+          {transactions.length === 0 && <p className="empty">Sin consumos.</p>}
+          {transactions.map(row)}
+        </div>
+      ) : unpaid.length === 0 ? (
+        <div className="card tight"><p className="empty">Nada pendiente en esta tarjeta.</p></div>
+      ) : (
+        <>
+          {forThisPayment.length > 0 && (
+            <>
+              <p className="muted" style={{ fontSize: 13, fontWeight: 700, margin: '4px 4px -4px' }}>Para pagar el {shortDate(st.dueDate)}</p>
+              <div className="card tight">{forThisPayment.map(row)}</div>
+            </>
+          )}
+          {forNextPayment.length > 0 && (
+            <>
+              <p className="muted" style={{ fontSize: 13, fontWeight: 700, margin: '4px 4px -4px' }}>Después del corte · para el {shortDate(st.nextDueDate)}</p>
+              <div className="card tight">{forNextPayment.map(row)}</div>
+            </>
+          )}
+        </>
+      )}
 
       {adding && <InstallmentSheet cardId={card._id} onClose={() => setAdding(false)} />}
     </main>
