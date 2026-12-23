@@ -21,6 +21,7 @@ export default function CardDetail() {
   const [showPaid, setShowPaid] = useState(false)
   const [adding, setAdding] = useState(false)
   const [payingAll, setPayingAll] = useState(false)
+  const [showDone, setShowDone] = useState(false)
 
   const closePayAll = useCallback(() => setPayingAll(false), [])
 
@@ -33,6 +34,7 @@ export default function CardDetail() {
   const forThisPayment = unpaid.filter((t) => dayOf(t.date) <= st.cutoffDate)
   const forNextPayment = unpaid.filter((t) => dayOf(t.date) > st.cutoffDate)
   const active = installments.filter((i) => i.paidInstallments < i.totalInstallments)
+  const done = installments.filter((i) => i.paidInstallments >= i.totalInstallments)
 
   const act = async (path: string, msg: string) => {
     try {
@@ -125,7 +127,11 @@ export default function CardDetail() {
       </div>
       <div className="card tight">
         {active.length === 0 && <p className="empty">Sin cuotas activas.</p>}
-        {active.map((i) => {
+        {[...active, ...(showDone ? done : [])].map((i) => {
+          const finished = i.paidInstallments >= i.totalInstallments
+          const undo = () =>
+            window.confirm(`¿Deshacer el último pago de "${i.description}"? Queda en ${i.paidInstallments - 1} de ${i.totalInstallments} pagadas.`) &&
+            act(`/credit-cards/installments/${i._id}/unpay`, 'Se deshizo el último pago.')
           const progress = Math.round((i.paidInstallments / i.totalInstallments) * 100)
           return (
             <div key={i._id} className="list-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
@@ -134,14 +140,21 @@ export default function CardDetail() {
                   <span>{i.description}</span>
                   <span className="row-sub">{i.paidInstallments}/{i.totalInstallments} pagadas · {money(i.amountPerInstallment, i.currency)} al mes{i.pendingInstallments > 0 ? ` · ${i.pendingInstallments} pendiente${i.pendingInstallments > 1 ? 's' : ''}` : ''}</span>
                 </span>
-                <button className="btn sm primary" onClick={() => act(`/credit-cards/installments/${i._id}/pay`, 'Cuota pagada.')}>Pagar</button>
+                {!finished && <button className="btn sm primary" onClick={() => act(`/credit-cards/installments/${i._id}/pay`, 'Cuota pagada.')}>Pagar</button>}
               </div>
               <div className="bar" aria-label={`${progress}% pagado`}><span style={{ width: `${progress}%`, background: 'var(--accent)' }} /></div>
-              <span className="row-sub">Faltan {money(i.remainingAmount, i.currency)}</span>
+              <div className="row-between" style={{ minHeight: 32 }}>
+                <span className="row-sub">{finished ? 'Terminada' : <>Faltan {money(i.remainingAmount, i.currency)}</>}</span>
+                {i.paidInstallments > 0 && <button className="btn ghost" onClick={undo} aria-label={`Deshacer el último pago de ${i.description}`} style={{ fontSize: 13 }}>Deshacer último pago</button>}
+              </div>
             </div>
           )
         })}
       </div>
+
+      {done.length > 0 && (
+        <button className="btn ghost" onClick={() => setShowDone(!showDone)} style={{ alignSelf: 'flex-start' }}>{showDone ? 'Ocultar terminadas' : `Ver terminadas (${done.length})`}</button>
+      )}
 
       <div className="row-between">
         <h2 className="section-title">Consumos</h2>
