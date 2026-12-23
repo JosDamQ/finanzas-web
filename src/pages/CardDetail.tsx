@@ -26,10 +26,12 @@ export default function CardDetail() {
   const [adding, setAdding] = useState(false)
   const [paying, setPaying] = useState<Scope | null>(null)
   const [openPlan, setOpenPlan] = useState<string | null>(null)
+  const [editing, setEditing] = useState(false)
   const [showDone, setShowDone] = useState(false)
 
   const closePaying = useCallback(() => setPaying(null), [])
   const closePlan = useCallback(() => setOpenPlan(null), [])
+  const closeEdit = useCallback(() => setEditing(false), [])
 
   if (q.isLoading) return <Loading />
   if (q.isError) return <main className="screen"><ErrorState error={q.error} retry={q.refetch} /></main>
@@ -200,7 +202,8 @@ export default function CardDetail() {
           consumos={paying === 'all' ? unpaid.length : st.transactionsCount}
           cuotas={paying === 'all' ? installments.reduce((a, i) => a + i.pendingInstallments, 0) : st.installmentsCount} />
       )}
-      {plan && <PlanSheet plan={plan} act={act} onClose={closePlan} />}
+      {plan && !editing && <PlanSheet plan={plan} act={act} onEdit={() => setEditing(true)} onClose={closePlan} />}
+      {plan && editing && <InstallmentSheet cardId={card._id} plan={plan} onClose={closeEdit} />}
       {adding && <InstallmentSheet cardId={card._id} onClose={() => setAdding(false)} />}
     </main>
   )
@@ -247,7 +250,7 @@ function PaySheet({ card, scope, consumos, cuotas, onClose }: { card: CreditCard
 }
 
 /** Desglose de una compra en cuotas: cuándo se pagó cada una y cuándo tocan las que faltan. */
-function PlanSheet({ plan: i, act, onClose }: { plan: Installment; act: Act; onClose: () => void }) {
+function PlanSheet({ plan: i, act, onEdit, onClose }: { plan: Installment; act: Act; onEdit: () => void; onClose: () => void }) {
   const [busy, setBusy] = useState(false)
   const today = todayISO()
   const finished = i.paidInstallments >= i.totalInstallments
@@ -270,7 +273,10 @@ function PlanSheet({ plan: i, act, onClose }: { plan: Installment; act: Act; onC
 
   return (
     <Sheet title={`Detalle de ${i.description}`} onClose={onClose}>
-      <h2 className="title-sm">{i.description}</h2>
+      <div className="row-between">
+        <h2 className="title-sm" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{i.description}</h2>
+        <button className="btn sm" onClick={onEdit} disabled={busy} style={{ color: 'var(--accent)', background: 'var(--surface-2)', flexShrink: 0 }}><IconEdit size={16} /> Editar</button>
+      </div>
       <div className="sum-lines">
         {facts.map(([label, value]) => (
           <div key={label} className="row-between" style={{ minHeight: 32, fontSize: 14 }}>
@@ -312,31 +318,47 @@ function PlanSheet({ plan: i, act, onClose }: { plan: Installment; act: Act; onC
   )
 }
 
-function InstallmentSheet({ cardId, onClose }: { cardId: string; onClose: () => void }) {
+/** Crea una compra en cuotas o, si recibe `plan`, la edita sin tocar los pagos ya hechos. */
+function InstallmentSheet({ cardId, plan, onClose }: { cardId: string; plan?: Installment; onClose: () => void }) {
   const refresh = useRefreshMoney()
   const toast = useToast()
-  const [f, setF] = useState({ description: '', totalAmount: '', totalInstallments: '', currency: 'GTQ', startDate: todayISO() })
+  const [f, setF] = useState(() => plan
+    ? { description: plan.description, totalAmount: String(plan.totalAmount), totalInstallments: String(plan.totalInstallments), currency: plan.currency as string, startDate: dayOf(plan.startDate) }
+    : { description: '', totalAmount: '', totalInstallments: '', currency: 'GTQ', startDate: todayISO() })
+  const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const title = plan ? 'Editar cuotas' : 'Nueva compra en cuotas'
   const per = Number(f.totalAmount) && Number(f.totalInstallments) ? Number(f.totalAmount) / Number(f.totalInstallments) : 0
 
   const save = async () => {
     setError(null)
+    const body = {
+      description: f.description.trim(), totalAmount: Number(f.totalAmount), totalInstallments: Number(f.totalInstallments),
+      currency: f.currency, startDate: f.startDate,
+    }
+    setBusy(true)
     try {
-      await api.post(`/credit-cards/${cardId}/installments`, {
-        description: f.description.trim(), totalAmount: Number(f.totalAmount), totalInstallments: Number(f.totalInstallments),
-        currency: f.currency, startDate: f.startDate,
-      })
+      if (plan) {
+        // Solo lo que cambió: así no se recalcula el monto por cuota sin necesidad.
+        const before = { ...plan, startDate: dayOf(plan.startDate) }
+        const changes = Object.fromEntries(Object.entries(body).filter(([k, v]) => v !== before[k as keyof typeof body]))
+        if (Object.keys(changes).length === 0) return onClose()
+        await api.patch(`/credit-cards/installments/${plan._id}`, changes)
+      } else {
+        await api.post(`/credit-cards/${cardId}/installments`, body)
+      }
       await refresh()
-      toast('Cuotas agregadas.')
+      toast(plan ? 'Cambios guardados.' : 'Cuotas agregadas.')
       onClose()
     } catch (e) {
       setError(errorMessage(e))
+      setBusy(false)
     }
   }
 
   return (
-    <Sheet title="Nueva compra en cuotas" onClose={onClose}>
-      <h2 className="title-sm">Nueva compra en cuotas</h2>
+    <Sheet title={title} onClose={onClose}>
+      <h2 className="title-sm">{title}</h2>
       <div className="field"><label htmlFor="i-desc">¿Qué compraste?</label><input id="i-desc" className="input" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} placeholder="Celular" /></div>
       <div className="grid2">
         <div className="field"><label htmlFor="i-total">Total</label><input id="i-total" className="input num" inputMode="decimal" value={f.totalAmount} onChange={(e) => setF({ ...f, totalAmount: e.target.value })} /></div>
@@ -347,11 +369,11 @@ function InstallmentSheet({ cardId, onClose }: { cardId: string; onClose: () => 
           <label htmlFor="i-cur">Moneda</label>
           <select id="i-cur" className="input" value={f.currency} onChange={(e) => setF({ ...f, currency: e.target.value })}><option value="GTQ">Quetzales</option><option value="USD">Dólares</option></select>
         </div>
-        <div className="field"><label htmlFor="i-start">Desde</label><input id="i-start" className="input" type="date" value={f.startDate} onChange={(e) => setF({ ...f, startDate: e.target.value })} /></div>
+        <div className="field"><label htmlFor="i-start">Fecha de compra</label><input id="i-start" className="input" type="date" value={f.startDate} onChange={(e) => setF({ ...f, startDate: e.target.value })} /></div>
       </div>
       {per > 0 && <p className="muted">Serían {money(per, f.currency as 'GTQ' | 'USD')} al mes.</p>}
       {error && <p className="error-text" role="alert">{error}</p>}
-      <button className="btn primary big" onClick={save}>Guardar</button>
+      <button className="btn primary big" onClick={save} disabled={busy}>{busy ? 'Guardando…' : 'Guardar'}</button>
     </Sheet>
   )
 }
