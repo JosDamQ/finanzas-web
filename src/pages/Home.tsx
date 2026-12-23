@@ -41,10 +41,18 @@ export default function Home() {
   const mon = MONTHS[m - 1].slice(0, 3)
   const biweekly = budget?.type === 'bi-weekly' && budget.sections.length > 1
   const range = biweekly ? (index === 0 ? `1–15 ${mon}` : `16–${lastDayOfMonth(y, m)} ${mon}`) : MONTHS[m - 1]
-  // Lo pendiente de todo el mes, por quincena: lo que se olvidó de la primera sale primero, como atrasado.
-  const pending = (budget?.sections ?? [])
-    .map((s, i) => ({ title: s.title, late: i < index, items: s.expenses.filter((e) => !e.isPaid), total: sectionMath(s).pendingTotal }))
+  // Lo pendiente: primero lo atrasado (meses pasados y la quincena anterior) y luego lo de ahora.
+  const past = (budgets.data ?? [])
+    .filter((b) => b.year * 12 + b.month < y * 12 + m)
+    .sort((a, b) => a.year * 12 + a.month - (b.year * 12 + b.month))
+    .map((b) => {
+      const name = MONTHS[b.month - 1]
+      return { budgetId: b._id, title: `${name.charAt(0).toUpperCase()}${name.slice(1)}${b.year === y ? '' : ` ${b.year}`}`, late: true, items: b.sections.flatMap((s) => s.expenses).filter((e) => !e.isPaid) }
+    })
+  const current = (budget?.sections ?? []).map((s, i) => ({ budgetId: budget!._id, title: biweekly ? s.title : 'Este mes', late: i < index, items: s.expenses.filter((e) => !e.isPaid) }))
+  const pending = [...past, ...current]
     .filter((g) => g.items.length > 0)
+    .map((g) => ({ ...g, total: g.items.reduce((a, e) => a + (Number(e.amount) || 0), 0) }))
   const pendingCount = pending.reduce((a, g) => a + g.items.length, 0)
 
   const activateFaceId = async () => {
@@ -115,23 +123,23 @@ export default function Home() {
         </Link>
       )}
 
-      {budget && pendingCount > 0 && (
+      {pendingCount > 0 && (
         <section className="card tight" aria-labelledby="pending-title">
           <div className="row-between" style={{ padding: '12px 0 8px' }}>
-            <h2 id="pending-title" style={{ fontSize: 15, fontWeight: 800 }}>Te falta pagar este mes <span className="muted num">({pendingCount})</span></h2>
+            <h2 id="pending-title" style={{ fontSize: 15, fontWeight: 800 }}>Te falta pagar <span className="muted num">({pendingCount})</span></h2>
             <span className="num muted" style={{ fontSize: 13, fontWeight: 700 }}>{money(pending.reduce((a, g) => a + g.total, 0))}</span>
           </div>
           <div className="pending-list">
             {pending.map((g, gi) => (
               <div key={gi}>
-                {biweekly && (
+                {(biweekly || pending.some((p) => p.late)) && (
                   <h3 className={g.late ? 'pending-group warn' : 'pending-group muted'}>
                     <span>{g.title}{g.late && ' · atrasado'}</span>
                     <span className="num">{money(g.total)}</span>
                   </h3>
                 )}
                 {g.items.map((e, i) => (
-                  <BudgetItemRow key={e._id || i} item={e} onToggle={() => e._id && togglePaid(budget._id, e._id)} />
+                  <BudgetItemRow key={e._id || i} item={e} onToggle={() => e._id && togglePaid(g.budgetId, e._id)} />
                 ))}
               </div>
             ))}

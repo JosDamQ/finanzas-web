@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './api'
-import type { Budget, BudgetSummary, CardDetail, Category, CreditCard, Movement, Paged, User } from './types'
+import type { Budget, BudgetSummary, CardDetail, Category, CreditCard, MonthTotal, Movement, Paged, User } from './types'
 
 export const keys = {
   me: ['me'] as const,
@@ -30,6 +30,30 @@ export function useMovements(params: Record<string, string | undefined>) {
   const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]).toString()
   return useQuery({ queryKey: keys.movements(qs), queryFn: () => api.get<Paged<Movement>>(`/movements?${qs}`) })
 }
+
+/** Todos los movimientos del filtro, sin tope: pide las páginas que hagan falta. */
+export function useAllMovements(params: Record<string, string>) {
+  const qs = new URLSearchParams(params).toString()
+  return useQuery({
+    queryKey: ['movements', 'all', qs],
+    queryFn: async () => {
+      const items = new Map<string, Movement>()
+      for (let page = 1, pages = 1; page <= pages; page++) {
+        const r = await api.get<Paged<Movement>>(`/movements?${qs}&limit=200&page=${page}`)
+        for (const m of r.items) items.set(m._id, m)
+        pages = r.pages
+      }
+      return [...items.values()]
+    },
+  })
+}
+
+/** Gastos con tarjeta sin pagar, de cualquier mes. */
+export const useOwedCount = () => useMovements({ owed: '1', limit: '1' })
+
+/** Totales de los 6 meses que terminan en `to` (AAAA-MM). */
+export const useMonthly = (to: string, enabled: boolean) =>
+  useQuery({ queryKey: ['movements', 'monthly', to], queryFn: () => api.get<MonthTotal[]>(`/movements/monthly?to=${to}`), enabled })
 
 export const useReviewCount = () =>
   useQuery({ queryKey: keys.reviewCount, queryFn: () => api.get<{ count: number }>('/movements/review-count') })

@@ -36,6 +36,13 @@ export interface Movement {
   status?: 'confirmed' | 'review'
 }
 
+/** Totales de un mes (AAAA-MM), en quetzales. */
+export interface MonthTotal {
+  month: string
+  expenses: number
+  incomes: number
+}
+
 export interface Paged<T> {
   items: T[]
   total: number

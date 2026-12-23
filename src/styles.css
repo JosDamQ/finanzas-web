@@ -242,6 +242,13 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .budget-item[aria-pressed='true'] .name, .budget-item[aria-pressed='true'] .amt { color: var(--muted); text-decoration: line-through; font-weight: 600; }
 .budget-item[aria-pressed='true'] .check > span { border-color: var(--accent); background: var(--accent); }
 
+/* Gasto por mes en Movimientos */
+.months { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; align-items: end; }
+.months button { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; height: 132px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 12px; font-weight: 700; }
+.months .bar-m { width: 100%; max-width: 36px; border-radius: 8px 8px 3px 3px; background: var(--line); }
+.months button[aria-pressed='true'] { color: var(--ink); }
+.months button[aria-pressed='true'] .bar-m { background: var(--accent); }
+
 /* Pendientes del mes en Inicio: alto máximo con su propio scroll (la última fila se ve a medias para que se note que hay más). Al llegar al final, sigue el de la página. */
 .pending-list { max-height: 256px; overflow-y: auto; margin: 0 -16px; padding: 0 16px; -webkit-overflow-scrolling: touch; }
 .pending-group { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; background: var(--surface); font-size: 12.5px; font-weight: 700; }

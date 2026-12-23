@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api, errorMessage } from '../lib/api'
-import { METHOD_LABEL, SOURCE_LABEL, money, todayISO } from '../lib/format'
+import { METHOD_LABEL, SOURCE_LABEL, dayOf, money, shortDate } from '../lib/format'
 import { useCards, useCategories, useCategoryMap, useRefreshMoney } from '../lib/queries'
 import type { CreditCard, Movement, PaymentMethod } from '../lib/types'
 import { MiniCard } from './CreditCardView'
@@ -45,12 +45,12 @@ export function useCardPayment() {
   }
 }
 
-export function MovementRow({ m, cards, onOpen }: { m: Movement; cards?: CreditCard[]; onOpen: () => void }) {
+export function MovementRow({ m, cards, onOpen, byCard }: { m: Movement; cards?: CreditCard[]; onOpen: () => void; /** Lista agrupada por tarjeta: muestra la fecha en vez de la tarjeta. */ byCard?: boolean }) {
   const cat = useCategoryMap()(m.category)
   const { pay } = useCardPayment()
   const card = m.card ? cards?.find((c) => c._id === m.card) : null
   const method = card ? `${card.name}${m.type === 'expense' ? (m.isPaid ? ' · pagado' : ' · pendiente') : ''}` : METHOD_LABEL[m.paymentMethod || 'credit_card']
-  const meta = [m.status === 'review' ? 'Por revisar' : cat.name, method, m.source ? SOURCE_LABEL[m.source] : null].filter(Boolean).join(' · ')
+  const meta = [m.status === 'review' ? 'Por revisar' : cat.name, byCard ? shortDate(m.date) : method, m.source && !byCard ? SOURCE_LABEL[m.source] : null].filter(Boolean).join(' · ')
   const income = m.type === 'income'
   return (
     <SwipeAction label="Pagar" onAction={owedOnCard(m) ? () => void pay(m, card?.name) : undefined}>
@@ -79,7 +79,7 @@ export function MovementSheet({ movement, onClose }: { movement: Movement; onClo
   const [category, setCategory] = useState(movement.category)
   const [method, setMethod] = useState<PaymentMethod>(movement.paymentMethod || 'credit_card')
   const [card, setCard] = useState<string | null>(movement.card || null)
-  const [date, setDate] = useState(todayISO(new Date(movement.date)))
+  const [date, setDate] = useState(dayOf(movement.date))
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const review = movement.status === 'review'
