@@ -242,6 +242,13 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .budget-item[aria-pressed='true'] .name, .budget-item[aria-pressed='true'] .amt { color: var(--muted); text-decoration: line-through; font-weight: 600; }
 .budget-item[aria-pressed='true'] .check > span { border-color: var(--accent); background: var(--accent); }
 
+/* Desglose de una compra en cuotas */
+.plan-list { list-style: none; margin: 0; padding: 0; }
+.plan-list li { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
+.plan-list li:last-child { border-bottom: 0; }
+.plan-list .n { width: 28px; height: 28px; border-radius: 14px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 800; color: var(--muted); background: var(--surface-2); }
+.plan-list .n[data-paid] { background: var(--accent); color: #fff; }
+
 /* Gasto por mes en Movimientos */
 .months { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; align-items: end; }
 .months button { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; height: 132px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 12px; font-weight: 700; }

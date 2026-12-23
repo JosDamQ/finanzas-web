@@ -95,6 +95,10 @@ export interface Installment {
   startDate: string
   pendingInstallments: number
   remainingAmount: number
+  /** Pagos hechos, en orden (los planes viejos pueden no tener todos). */
+  payments?: { number: number; date: string; amount: number }[]
+  /** Fecha de pago de cada cuota (AAAA-MM-DD). */
+  dueDates?: string[]
 }
 
 export interface CardDetail {

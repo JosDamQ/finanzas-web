@@ -55,6 +55,11 @@ export function shortDate(iso: string) {
   return new Intl.DateTimeFormat('es-GT', { timeZone: TZ, day: 'numeric', month: 'short' }).format(asDate(iso))
 }
 
+/** "1 dic 2026" */
+export function longDate(iso: string) {
+  return new Intl.DateTimeFormat('es-GT', { timeZone: TZ, day: 'numeric', month: 'short', year: 'numeric' }).format(asDate(iso))
+}
+
 export function lastDayOfMonth(y: number, m: number) {
   return new Date(Date.UTC(y, m, 0)).getUTCDate()
 }

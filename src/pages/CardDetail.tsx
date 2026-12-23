@@ -1,15 +1,19 @@
 import { useCallback, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { CreditCardView } from '../components/CreditCardView'
-import { IconBack, IconEdit, IconPlus } from '../components/Icons'
+import { IconBack, IconCheck, IconEdit, IconPlus } from '../components/Icons'
 import { Sheet } from '../components/Sheet'
 import { SwipeAction } from '../components/Swipe'
 import { ErrorState, Loading } from '../components/States'
 import { useToast } from '../components/Toast'
 import { api, errorMessage } from '../lib/api'
-import { dayOf, money, shortDate, todayISO } from '../lib/format'
-import type { CreditCard, Movement } from '../lib/types'
+import { dayOf, longDate, money, shortDate, todayISO } from '../lib/format'
+import type { CreditCard, Installment, Movement } from '../lib/types'
 import { useCard, useCategoryMap, useRefreshMoney } from '../lib/queries'
+
+/** Qué se marca pagado: todo lo que se debe o solo lo de la próxima fecha. */
+type Scope = 'all' | 'statement'
+type Act = (path: string, message: string, method?: 'post' | 'del') => Promise<boolean>
 
 export default function CardDetail() {
   const { id = '' } = useParams()
@@ -20,10 +24,12 @@ export default function CardDetail() {
   const cats = useCategoryMap()
   const [showPaid, setShowPaid] = useState(false)
   const [adding, setAdding] = useState(false)
-  const [payingAll, setPayingAll] = useState(false)
+  const [paying, setPaying] = useState<Scope | null>(null)
+  const [openPlan, setOpenPlan] = useState<string | null>(null)
   const [showDone, setShowDone] = useState(false)
 
-  const closePayAll = useCallback(() => setPayingAll(false), [])
+  const closePaying = useCallback(() => setPaying(null), [])
+  const closePlan = useCallback(() => setOpenPlan(null), [])
 
   if (q.isLoading) return <Loading />
   if (q.isError) return <main className="screen"><ErrorState error={q.error} retry={q.refetch} /></main>
@@ -35,14 +41,17 @@ export default function CardDetail() {
   const forNextPayment = unpaid.filter((t) => dayOf(t.date) > st.cutoffDate)
   const active = installments.filter((i) => i.paidInstallments < i.totalInstallments)
   const done = installments.filter((i) => i.paidInstallments >= i.totalInstallments)
+  const plan = installments.find((i) => i._id === openPlan)
 
-  const act = async (path: string, msg: string) => {
+  const act: Act = async (path, msg, method = 'post') => {
     try {
-      await api.post(path)
+      await api[method](path)
       await refresh()
       toast(msg)
+      return true
     } catch (e) {
       toast(errorMessage(e))
+      return false
     }
   }
 
@@ -104,6 +113,9 @@ export default function CardDetail() {
             {[st.transactionsCount > 0 && `${st.transactionsCount} consumo${st.transactionsCount > 1 ? 's' : ''} ${money(st.transactionsGTQ)}`, st.installmentsCount > 0 && `${st.installmentsCount} cuota${st.installmentsCount > 1 ? 's' : ''} ${money(st.installmentsGTQ)}`].filter(Boolean).join(' · ')}
           </span>
         )}
+        {st.amountGTQ > 0 && st.nextAmountGTQ > 0 && (
+          <button className="btn" onClick={() => setPaying('statement')} style={{ color: 'var(--accent)', background: 'var(--accent-soft)' }}>Ya pagué lo del {shortDate(st.dueDate)}</button>
+        )}
         <div className="row-between" style={{ borderTop: '1px solid var(--line)', paddingTop: 10 }}>
           <span className="row-main">
             <span>Para el {shortDate(st.nextDueDate)}</span>
@@ -118,7 +130,7 @@ export default function CardDetail() {
           </span>
           <strong className="num accent" style={{ fontSize: 22 }}>{money(Math.max(0, card.totalDebtGTQ))}</strong>
         </div>
-        {card.totalDebtGTQ > 0 && <button className="btn" onClick={() => setPayingAll(true)} style={{ color: 'var(--accent)', background: 'var(--accent-soft)' }}>Ya la pagué completa</button>}
+        {card.totalDebtGTQ > 0 && <button className="btn" onClick={() => setPaying('all')} style={{ color: 'var(--accent)', background: 'var(--accent-soft)' }}>Ya la pagué completa</button>}
       </div>
 
       <div className="row-between">
@@ -129,24 +141,23 @@ export default function CardDetail() {
         {active.length === 0 && <p className="empty">Sin cuotas activas.</p>}
         {[...active, ...(showDone ? done : [])].map((i) => {
           const finished = i.paidInstallments >= i.totalInstallments
-          const undo = () =>
-            window.confirm(`¿Deshacer el último pago de "${i.description}"? Queda en ${i.paidInstallments - 1} de ${i.totalInstallments} pagadas.`) &&
-            act(`/credit-cards/installments/${i._id}/unpay`, 'Se deshizo el último pago.')
           const progress = Math.round((i.paidInstallments / i.totalInstallments) * 100)
           return (
             <div key={i._id} className="list-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
               <div className="row-between">
-                <span className="row-main">
-                  <span>{i.description}</span>
-                  <span className="row-sub">{i.paidInstallments}/{i.totalInstallments} pagadas · {money(i.amountPerInstallment, i.currency)} al mes{i.pendingInstallments > 0 ? ` · ${i.pendingInstallments} pendiente${i.pendingInstallments > 1 ? 's' : ''}` : ''}</span>
-                </span>
+                <button onClick={() => setOpenPlan(i._id)} aria-label={`Ver detalle de ${i.description}`} style={{ flex: 1, minWidth: 0, minHeight: 44, border: 0, padding: 0, background: 'none', textAlign: 'left' }}>
+                  <span className="row-main">
+                    <span>{i.description}</span>
+                    <span className="row-sub">{i.paidInstallments}/{i.totalInstallments} pagadas · {money(i.amountPerInstallment, i.currency)} al mes</span>
+                  </span>
+                </button>
                 {!finished && <button className="btn sm primary" onClick={() => act(`/credit-cards/installments/${i._id}/pay`, 'Cuota pagada.')}>Pagar</button>}
               </div>
               <div className="bar" aria-label={`${progress}% pagado`}><span style={{ width: `${progress}%`, background: 'var(--accent)' }} /></div>
-              <div className="row-between" style={{ minHeight: 32 }}>
-                <span className="row-sub">{finished ? 'Terminada' : <>Faltan {money(i.remainingAmount, i.currency)}</>}</span>
-                {i.paidInstallments > 0 && <button className="btn ghost" onClick={undo} aria-label={`Deshacer el último pago de ${i.description}`} style={{ fontSize: 13 }}>Deshacer último pago</button>}
-              </div>
+              <button className="row-between row-sub" onClick={() => setOpenPlan(i._id)} aria-hidden="true" tabIndex={-1} style={{ minHeight: 32, border: 0, padding: 0, background: 'none' }}>
+                <span>{finished ? 'Terminada' : <>Faltan {money(i.remainingAmount, i.currency)}{i.pendingInstallments > 0 ? ` · ${i.pendingInstallments} pendiente${i.pendingInstallments > 1 ? 's' : ''}` : ''}</>}</span>
+                <span className="accent" style={{ fontWeight: 700 }}>Ver detalle</span>
+              </button>
             </div>
           )
         })}
@@ -184,27 +195,35 @@ export default function CardDetail() {
         </>
       )}
 
-      {payingAll && <PayAllSheet card={card} consumos={unpaid.length} cuotas={installments.reduce((a, i) => a + i.pendingInstallments, 0)} onClose={closePayAll} />}
+      {paying && (
+        <PaySheet card={card} scope={paying} onClose={closePaying}
+          consumos={paying === 'all' ? unpaid.length : st.transactionsCount}
+          cuotas={paying === 'all' ? installments.reduce((a, i) => a + i.pendingInstallments, 0) : st.installmentsCount} />
+      )}
+      {plan && <PlanSheet plan={plan} act={act} onClose={closePlan} />}
       {adding && <InstallmentSheet cardId={card._id} onClose={() => setAdding(false)} />}
     </main>
   )
 }
 
-/** Confirma antes de marcar todo lo que se debe en la tarjeta. */
-function PayAllSheet({ card, consumos, cuotas, onClose }: { card: CreditCard; consumos: number; cuotas: number; onClose: () => void }) {
+/** Confirma antes de marcar lo que se debe: toda la tarjeta o solo la próxima fecha. */
+function PaySheet({ card, scope, consumos, cuotas, onClose }: { card: CreditCard; scope: Scope; consumos: number; cuotas: number; onClose: () => void }) {
   const refresh = useRefreshMoney()
   const toast = useToast()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const st = card.statement
+  const all = scope === 'all'
+  const total = all ? card.totalDebtGTQ : st.amountGTQ
   const what = [consumos > 0 && `${consumos} consumo${consumos > 1 ? 's' : ''}`, cuotas > 0 && `${cuotas} cuota${cuotas > 1 ? 's' : ''}`].filter(Boolean).join(' y ')
 
   const confirm = async () => {
     setBusy(true)
     setError(null)
     try {
-      await api.post(`/credit-cards/${card._id}/pay-all`, { total: card.totalDebtGTQ })
+      await api.post(`/credit-cards/${card._id}/pay-all`, { total, scope })
       await refresh()
-      toast(`${card.name} pagada completa.`)
+      toast(all ? `${card.name} pagada completa.` : `Pago del ${shortDate(st.dueDate)} marcado.`)
       onClose()
     } catch (e) {
       // Si el total cambió, se trae el nuevo para confirmar de nuevo.
@@ -215,14 +234,80 @@ function PayAllSheet({ card, consumos, cuotas, onClose }: { card: CreditCard; co
   }
 
   return (
-    <Sheet title="Pagar tarjeta completa" onClose={onClose}>
-      <h2 className="title-sm">¿Ya pagaste {card.name} completa?</h2>
-      <strong className="num" style={{ fontSize: 34, fontWeight: 800, letterSpacing: -1 }}>{money(card.totalDebtGTQ)}</strong>
-      <p className="muted">Se marcan como pagados {what}. Las cuotas de los próximos meses no cambian.</p>
+    <Sheet title={all ? 'Pagar tarjeta completa' : 'Pagar la próxima fecha'} onClose={onClose}>
+      <h2 className="title-sm">{all ? `¿Ya pagaste ${card.name} completa?` : `¿Ya pagaste lo del ${shortDate(st.dueDate)} de ${card.name}?`}</h2>
+      <strong className="num" style={{ fontSize: 34, fontWeight: 800, letterSpacing: -1 }}>{money(total)}</strong>
+      <p className="muted">Se marcan como pagados {what}. {all ? 'Las cuotas de los próximos meses no cambian.' : `Lo de después del corte (${money(st.nextAmountGTQ)}) sigue pendiente para el ${shortDate(st.nextDueDate)}.`}</p>
       <p className="muted" style={{ fontSize: 13 }}>Esto solo lo anota aquí; el pago lo hacés vos en tu banco.</p>
       {error && <p className="error-text" role="alert">{error}</p>}
-      <button className="btn primary big" onClick={confirm} disabled={busy}>{busy ? 'Marcando…' : 'Sí, marcar todo pagado'}</button>
+      <button className="btn primary big" onClick={confirm} disabled={busy}>{busy ? 'Marcando…' : all ? 'Sí, marcar todo pagado' : 'Sí, marcar pagado'}</button>
       <button className="btn" onClick={onClose} disabled={busy} style={{ background: 'var(--surface-2)' }}>Cancelar</button>
+    </Sheet>
+  )
+}
+
+/** Desglose de una compra en cuotas: cuándo se pagó cada una y cuándo tocan las que faltan. */
+function PlanSheet({ plan: i, act, onClose }: { plan: Installment; act: Act; onClose: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const today = todayISO()
+  const finished = i.paidInstallments >= i.totalInstallments
+  const paidDate = new Map((i.payments || []).map((p) => [p.number, p.date]))
+  const facts: [string, string][] = [
+    ['Compra', longDate(i.startDate)],
+    ['Total', money(i.totalAmount, i.currency)],
+    ['Cuotas', `${i.totalInstallments} de ${money(i.amountPerInstallment, i.currency)}`],
+    ['Pagado', money(i.totalAmount - i.remainingAmount, i.currency)],
+    ['Falta', money(i.remainingAmount, i.currency)],
+  ]
+
+  const run = async (question: string | null, path: string, msg: string, method?: 'del') => {
+    if (question && !window.confirm(question)) return
+    setBusy(true)
+    const ok = await act(`/credit-cards/installments/${i._id}${path}`, msg, method)
+    if (ok && method === 'del') return onClose()
+    setBusy(false)
+  }
+
+  return (
+    <Sheet title={`Detalle de ${i.description}`} onClose={onClose}>
+      <h2 className="title-sm">{i.description}</h2>
+      <div className="sum-lines">
+        {facts.map(([label, value]) => (
+          <div key={label} className="row-between" style={{ minHeight: 32, fontSize: 14 }}>
+            <span className="muted">{label}</span>
+            <strong className="num">{value}</strong>
+          </div>
+        ))}
+      </div>
+      <div style={{ display: 'flex', gap: 10 }}>
+        {!finished && <button className="btn primary" style={{ flex: 1 }} disabled={busy} onClick={() => run(null, '/pay', 'Cuota pagada.')}>Pagar cuota {i.paidInstallments + 1}</button>}
+        {i.paidInstallments > 0 && (
+          <button className="btn" disabled={busy} style={{ flex: 1, background: 'var(--surface-2)' }}
+            onClick={() => run(`¿Deshacer el último pago de "${i.description}"? Queda en ${i.paidInstallments - 1} de ${i.totalInstallments} pagadas.`, '/unpay', 'Se deshizo el último pago.')}>Deshacer último pago</button>
+        )}
+      </div>
+      <ol className="plan-list">
+        {Array.from({ length: i.totalInstallments }, (_, k) => {
+          const n = k + 1
+          const paid = n <= i.paidInstallments
+          const due = i.dueDates?.[k]
+          const date = paidDate.get(n)
+          const late = !paid && Boolean(due && due < today)
+          const text = paid ? (date ? `Pagada el ${longDate(date)}` : 'Pagada') : due ? `${late ? 'Venció' : 'Se paga'} el ${longDate(due)}` : 'Pendiente'
+          return (
+            <li key={n}>
+              <span className="n num" data-paid={paid || undefined}>{paid ? <IconCheck size={14} stroke={3.5} /> : n}</span>
+              <span className="row-main">
+                <span>Cuota {n}{!paid && n <= i.paidInstallments + i.pendingInstallments ? ' · ya cobrada' : ''}</span>
+                <span className={late ? 'row-sub warn' : 'row-sub'}>{text}</span>
+              </span>
+              <span className={paid ? 'num muted' : 'num'} style={{ fontWeight: 700 }}>{money(i.amountPerInstallment, i.currency)}</span>
+            </li>
+          )
+        })}
+      </ol>
+      <button className="btn danger" disabled={busy}
+        onClick={() => run(`¿Eliminar "${i.description}" con todo su historial de pagos? No se puede deshacer.${finished ? '' : ` Dejan de contar los ${money(i.remainingAmount, i.currency)} que faltan.`}`, '', 'Cuotas eliminadas.', 'del')}>Eliminar</button>
     </Sheet>
   )
 }
