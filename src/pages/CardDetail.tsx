@@ -99,12 +99,19 @@ export default function CardDetail() {
             {[st.transactionsCount > 0 && `${st.transactionsCount} consumo${st.transactionsCount > 1 ? 's' : ''} ${money(st.transactionsGTQ)}`, st.installmentsCount > 0 && `${st.installmentsCount} cuota${st.installmentsCount > 1 ? 's' : ''} ${money(st.installmentsGTQ)}`].filter(Boolean).join(' · ')}
           </span>
         )}
-        <div className="row-between" style={{ borderTop: '1px solid var(--line, #e5e7eb)', paddingTop: 10 }}>
+        <div className="row-between" style={{ borderTop: '1px solid var(--line)', paddingTop: 10 }}>
           <span className="row-main">
             <span>Para el {shortDate(st.nextDueDate)}</span>
             <span className="row-sub">Lo de después del corte</span>
           </span>
           <span className="num muted" style={{ fontWeight: 700 }}>{money(st.nextAmountGTQ)}</span>
+        </div>
+        <div className="row-between" style={{ borderTop: '1px solid var(--line)', paddingTop: 10 }}>
+          <span className="row-main">
+            <span style={{ fontWeight: 800 }}>Total a pagar</span>
+            <span className="row-sub">Si la pagás completa hoy</span>
+          </span>
+          <strong className="num accent" style={{ fontSize: 22 }}>{money(Math.max(0, card.totalDebtGTQ))}</strong>
         </div>
       </div>
 
