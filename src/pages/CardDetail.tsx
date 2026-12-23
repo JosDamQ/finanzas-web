@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { CreditCardView } from '../components/CreditCardView'
 import { IconBack, IconEdit, IconPlus } from '../components/Icons'
@@ -8,7 +8,7 @@ import { ErrorState, Loading } from '../components/States'
 import { useToast } from '../components/Toast'
 import { api, errorMessage } from '../lib/api'
 import { dayOf, money, shortDate, todayISO } from '../lib/format'
-import type { Movement } from '../lib/types'
+import type { CreditCard, Movement } from '../lib/types'
 import { useCard, useCategoryMap, useRefreshMoney } from '../lib/queries'
 
 export default function CardDetail() {
@@ -20,6 +20,9 @@ export default function CardDetail() {
   const cats = useCategoryMap()
   const [showPaid, setShowPaid] = useState(false)
   const [adding, setAdding] = useState(false)
+  const [payingAll, setPayingAll] = useState(false)
+
+  const closePayAll = useCallback(() => setPayingAll(false), [])
 
   if (q.isLoading) return <Loading />
   if (q.isError) return <main className="screen"><ErrorState error={q.error} retry={q.refetch} /></main>
@@ -113,6 +116,7 @@ export default function CardDetail() {
           </span>
           <strong className="num accent" style={{ fontSize: 22 }}>{money(Math.max(0, card.totalDebtGTQ))}</strong>
         </div>
+        {card.totalDebtGTQ > 0 && <button className="btn" onClick={() => setPayingAll(true)} style={{ color: 'var(--accent)', background: 'var(--accent-soft)' }}>Ya la pagué completa</button>}
       </div>
 
       <div className="row-between">
@@ -167,8 +171,46 @@ export default function CardDetail() {
         </>
       )}
 
+      {payingAll && <PayAllSheet card={card} consumos={unpaid.length} cuotas={installments.reduce((a, i) => a + i.pendingInstallments, 0)} onClose={closePayAll} />}
       {adding && <InstallmentSheet cardId={card._id} onClose={() => setAdding(false)} />}
     </main>
+  )
+}
+
+/** Confirma antes de marcar todo lo que se debe en la tarjeta. */
+function PayAllSheet({ card, consumos, cuotas, onClose }: { card: CreditCard; consumos: number; cuotas: number; onClose: () => void }) {
+  const refresh = useRefreshMoney()
+  const toast = useToast()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const what = [consumos > 0 && `${consumos} consumo${consumos > 1 ? 's' : ''}`, cuotas > 0 && `${cuotas} cuota${cuotas > 1 ? 's' : ''}`].filter(Boolean).join(' y ')
+
+  const confirm = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      await api.post(`/credit-cards/${card._id}/pay-all`, { total: card.totalDebtGTQ })
+      await refresh()
+      toast(`${card.name} pagada completa.`)
+      onClose()
+    } catch (e) {
+      // Si el total cambió, se trae el nuevo para confirmar de nuevo.
+      setError(errorMessage(e))
+      await refresh()
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Sheet title="Pagar tarjeta completa" onClose={onClose}>
+      <h2 className="title-sm">¿Ya pagaste {card.name} completa?</h2>
+      <strong className="num" style={{ fontSize: 34, fontWeight: 800, letterSpacing: -1 }}>{money(card.totalDebtGTQ)}</strong>
+      <p className="muted">Se marcan como pagados {what}. Las cuotas de los próximos meses no cambian.</p>
+      <p className="muted" style={{ fontSize: 13 }}>Esto solo lo anota aquí; el pago lo hacés vos en tu banco.</p>
+      {error && <p className="error-text" role="alert">{error}</p>}
+      <button className="btn primary big" onClick={confirm} disabled={busy}>{busy ? 'Marcando…' : 'Sí, marcar todo pagado'}</button>
+      <button className="btn" onClick={onClose} disabled={busy} style={{ background: 'var(--surface-2)' }}>Cancelar</button>
+    </Sheet>
   )
 }
 
